@@ -1,0 +1,26 @@
+# 本機開發：docker compose up -d db
+# 一起跑 API：docker compose up -d
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ledger
+      POSTGRES_PASSWORD: ledger
+      POSTGRES_DB: ledger
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ledger"]
+      interval: 5s
+      retries: 10
+  api:
+    build: ./server
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://ledger:ledger@db:5432/ledger
+      JWT_SECRET: ${JWT_SECRET:-please-change-this-secret-in-production}
+      CORS_ORIGINS: http://localhost:9000,http://localhost:9200,capacitor://localhost,https://localhost
+      PORT: 3000
+    ports: ["3000:3000"]
+volumes:
+  pgdata:

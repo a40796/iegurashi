@@ -1,0 +1,329 @@
+<template>
+  <q-dialog v-model="open" :position="$q.screen.gt.sm ? 'right' : 'bottom'" :maximized="$q.screen.lt.sm" @hide="onHide">
+    <q-card class="tx-sheet column no-wrap">
+      <div class="row items-center q-px-lg q-pt-lg q-pb-sm">
+        <div class="text-h6 col">{{ title }}</div>
+        <q-btn flat round dense icon="close" aria-label="關閉" v-close-popup />
+      </div>
+
+      <q-card-section class="col scroll q-gutter-y-md q-px-lg">
+        <q-btn-toggle v-model="f.type" spread no-caps unelevated toggle-color="primary" :disable="isEdit || !!recurring"
+          :options="[{ label: '支出', value: 'expense' }, { label: '收入', value: 'income' }, { label: '轉帳', value: 'transfer' }]"
+          class="type-toggle" @update:model-value="onTypeChange" />
+
+        <q-input v-model.number="f.amount" type="number" inputmode="decimal" min="0" step="0.01" outlined autofocus
+          class="amount-input" :label="`金額${cur !== book.base ? `（${cur}）` : ''}`" :error="!!err.amount" :error-message="err.amount">
+          <template #prepend><span class="text-weight-bold">{{ cur === book.base ? '$' : cur }}</span></template>
+        </q-input>
+
+        <!-- 支出 -->
+        <template v-if="f.type === 'expense'">
+          <div>
+            <div class="lbl">分類</div>
+            <div class="cat-grid">
+              <button v-for="c in book.liveCats('expense')" :key="c.id" type="button" class="cat" :aria-pressed="f.categoryId === c.id"
+                :style="{ '--c': cvar(c.color) }" @click="f.categoryId = c.id">
+                <CatIcon :icon="c.icon" :color="c.color" :size="32" :active="f.categoryId === c.id" />
+                <span>{{ c.name }}</span>
+              </button>
+            </div>
+            <div v-if="err.categoryId" class="text-negative text-caption q-mt-xs">{{ err.categoryId }}</div>
+          </div>
+          <div class="row q-col-gutter-sm">
+            <q-select class="col-6" v-model="f.accountId" :options="accountOptions" emit-value map-options outlined dense label="從哪個帳戶" />
+            <q-input class="col-6" v-model="f.date" type="date" outlined dense label="日期" />
+          </div>
+          <div>
+            <div class="lbl">誰付的</div>
+            <q-btn-toggle v-model="f.memberId" spread no-caps unelevated toggle-color="primary" :options="memberOptions" />
+          </div>
+        </template>
+
+        <!-- 收入 -->
+        <template v-if="f.type === 'income'">
+          <div>
+            <div class="lbl">分類</div>
+            <div class="row q-gutter-sm">
+              <q-chip v-for="c in book.liveCats('income')" :key="c.id" clickable :selected="f.categoryId === c.id"
+                :color="f.categoryId === c.id ? 'positive' : undefined" :text-color="f.categoryId === c.id ? 'white' : undefined"
+                @click="f.categoryId = c.id; applyRuleDefaults()">{{ c.name }}</q-chip>
+            </div>
+          </div>
+          <div class="row q-col-gutter-sm">
+            <q-select class="col-6" v-model="f.accountId" :options="accountOptions" emit-value map-options outlined dense label="存入帳戶" />
+            <q-input class="col-6" v-model="f.date" type="date" outlined dense label="日期" />
+          </div>
+          <div>
+            <div class="lbl">誰的收入</div>
+            <q-btn-toggle v-model="f.memberId" spread no-caps unelevated toggle-color="primary" :options="memberOptions"
+              @update:model-value="applyRuleDefaults" />
+          </div>
+          <div v-if="!isEdit" class="alloc">
+            <div class="row items-center no-wrap">
+              <div class="col">
+                <div class="text-weight-bold">入帳後要扣除的項目</div>
+                <div class="sub">{{ rule ? `已套用「${rule.name}」的預設，可自行增減` : '例如給誰的零用錢、瓦斯費、帳單，扣除後會變成一筆支出或轉帳紀錄，不用先設定規則' }}</div>
+              </div>
+              <q-toggle v-model="f.applyRule" aria-label="啟用扣除" />
+            </div>
+            <template v-if="f.applyRule">
+              <div v-for="(it, i) in f.deductions" :key="i" class="alloc-row">
+                <div class="row items-center no-wrap">
+                  <b class="col text-caption text-muted">{{ it.kind === 'expense' ? '固定支出' : '轉帳' }}</b>
+                  <q-btn flat dense round size="sm" icon="close" aria-label="移除這項" @click="f.deductions.splice(i, 1)" />
+                </div>
+                <div v-if="it.kind === 'expense'" class="row q-col-gutter-sm">
+                  <q-input class="col-12 col-sm-5" v-model="it.name" dense outlined placeholder="名稱，例如：給媽媽零用錢" />
+                  <q-input class="col-6 col-sm-3" v-model.number="it.amount" type="number" dense outlined placeholder="金額" />
+                  <q-select class="col-6 col-sm-4" v-model="it.categoryId" dense outlined emit-value map-options :options="book.liveCats('expense').map(c => ({ label: c.name, value: c.id }))" />
+                </div>
+                <div v-else class="row q-col-gutter-sm items-center">
+                  <q-select class="col-6" v-model="it.toAccountId" dense outlined emit-value map-options :options="accountOptions.filter(a => a.value !== f.accountId)" />
+                  <q-input v-if="!it.isRest" class="col-3" v-model.number="it.amount" type="number" dense outlined placeholder="金額" />
+                  <div v-else class="col-3 text-muted text-caption">剩下的全部</div>
+                  <q-toggle class="col-3" v-model="it.isRest" dense label="全部" @update:model-value="onRestToggle(it)" />
+                </div>
+              </div>
+              <div class="row q-gutter-sm">
+                <q-btn outline dense no-caps icon="add" label="固定支出" @click="addDeduction('expense')" />
+                <q-btn outline dense no-caps icon="add" label="轉帳" @click="addDeduction('transfer')" />
+              </div>
+              <div v-if="f.deductions.length" class="text-caption text-weight-bold" :class="rest < 0 ? 'text-negative' : 'text-positive'">{{ allocText }}</div>
+            </template>
+          </div>
+        </template>
+
+        <!-- 轉帳 -->
+        <template v-if="f.type === 'transfer'">
+          <div class="row q-col-gutter-sm items-center">
+            <q-select class="col" v-model="f.accountId" :options="accountOptions" emit-value map-options outlined dense label="轉出" />
+            <div class="col-auto"><q-btn flat round dense icon="swap_horiz" aria-label="對調帳戶" @click="swap" /></div>
+            <q-select class="col" v-model="f.toAccountId" :options="accountOptions" emit-value map-options outlined dense label="轉入"
+              :error="!!err.toAccountId" :error-message="err.toAccountId" />
+          </div>
+          <q-input v-if="crossCurrency" v-model.number="f.toAmount" type="number" step="0.01" outlined dense
+            :label="`轉入金額（${book.acc(f.toAccountId).currency}）`" hint="不同幣別請填實際換到的金額"
+            :error="!!err.toAmount" :error-message="err.toAmount" />
+          <q-input v-model="f.date" type="date" outlined dense label="日期" />
+        </template>
+
+        <q-input v-model="f.note" outlined dense label="備註" maxlength="200" />
+      </q-card-section>
+
+      <div class="row q-gutter-sm q-pa-lg footer">
+        <q-btn v-if="isEdit" flat color="negative" label="刪除" no-caps @click="remove" />
+        <q-space />
+        <q-btn v-if="!isEdit && f.type === 'expense' && !recurring" outline no-caps label="儲存並再記一筆" :loading="saving" @click="save(true)" />
+        <q-btn unelevated color="primary" no-caps :label="saveLabel" :loading="saving" @click="save(false)" />
+      </div>
+    </q-card>
+  </q-dialog>
+</template>
+
+<script setup>
+import { computed, reactive, ref, watch } from 'vue'
+import { useQuasar, LocalStorage } from 'quasar'
+import { useBookStore } from 'stores/book'
+import { api, errorText } from 'boot/api'
+import { cvar, fmt, today, TX_TYPES } from 'src/utils/format'
+import CatIcon from './CatIcon.vue'
+
+const $q = useQuasar()
+const book = useBookStore()
+const saving = ref(false)
+const err = reactive({})
+const f = reactive({})
+
+const open = computed({ get: () => book.tx.open, set: v => { book.tx.open = v } })
+const editing = computed(() => book.tx.preset?.edit || null)
+const recurring = computed(() => book.tx.preset?.recurring || null)
+const isEdit = computed(() => !!editing.value)
+const title = computed(() => isEdit.value ? `編輯${TX_TYPES[f.type]}` : recurring.value ? `記入：${recurring.value.name}` : '新增交易')
+
+const accountOptions = computed(() => book.liveAccounts.map(a => ({ label: a.currency === book.base ? a.name : `${a.name}（${a.currency}）`, value: a.id })))
+const memberOptions = computed(() => book.liveMembers.map(m => ({ label: m.name, value: m.id })))
+const cur = computed(() => book.acc(f.accountId).currency)
+const crossCurrency = computed(() => f.type === 'transfer' && f.toAccountId && book.acc(f.accountId).currency !== book.acc(f.toAccountId).currency)
+
+const rule = computed(() => f.type === 'income' && !isEdit.value ? book.ruleFor(f.memberId, f.categoryId) : null)
+const expenseSum = computed(() => (f.deductions || []).filter(i => i.kind === 'expense').reduce((s, i) => s + (+i.amount || 0), 0))
+const transferFixedSum = computed(() => (f.deductions || []).filter(i => i.kind === 'transfer' && !i.isRest).reduce((s, i) => s + (+i.amount || 0), 0))
+const hasRest = computed(() => (f.deductions || []).some(i => i.kind === 'transfer' && i.isRest))
+const rest = computed(() => (+f.amount || 0) - expenseSum.value - transferFixedSum.value)
+const allocText = computed(() => {
+  if (!(+f.amount)) return '輸入金額後自動計算'
+  if (rest.value < 0) return `扣除金額超過入帳金額 ${fmt(-rest.value)}，請調低`
+  if (hasRest.value || rest.value === 0) return `扣除後，${fmt(f.amount)} 全部分配完畢`
+  return `扣除後剩 ${fmt(rest.value)} 留在${book.acc(f.accountId).name}`
+})
+const saveLabel = computed(() => isEdit.value ? '儲存變更' : ((f.deductions?.length && f.applyRule) ? '儲存並扣除' : '儲存'))
+
+function firstCat (kind) { return book.liveCats(kind)[0]?.id || null }
+function defaultAccount () {
+  const last = LocalStorage.getItem('lastAccount')
+  return book.liveAccounts.find(a => a.id === last)?.id || book.liveAccounts[0]?.id || null
+}
+
+function applyRuleDefaults () {
+  if (isEdit.value) return
+  const r = book.ruleFor(f.memberId, f.categoryId)
+  if (r) {
+    f.accountId = r.account_id
+    f.applyRule = true
+    f.deductions = r.items.map(i => i.kind === 'expense'
+      ? { kind: 'expense', name: i.name, amount: i.amount, categoryId: i.category_id }
+      : { kind: 'transfer', toAccountId: i.to_account_id, amount: i.amount, isRest: i.is_rest })
+  } else {
+    f.deductions = []
+  }
+}
+
+function addDeduction (kind) {
+  if (kind === 'expense') f.deductions.push({ kind: 'expense', name: '', amount: null, categoryId: book.liveCats('expense')[0]?.id || null })
+  else f.deductions.push({ kind: 'transfer', toAccountId: accountOptions.value.find(a => a.value !== f.accountId)?.value || null, amount: null, isRest: false })
+}
+
+function onRestToggle (it) {
+  if (it.isRest) f.deductions.forEach(d => { if (d !== it && d.kind === 'transfer') d.isRest = false })
+}
+
+function reset (type = 'expense') {
+  Object.keys(err).forEach(k => delete err[k])
+  Object.assign(f, {
+    type, amount: null, toAmount: null, date: today(), note: '', applyRule: true, deductions: [],
+    memberId: book.me?.id, accountId: defaultAccount(),
+    categoryId: type === 'transfer' ? null : firstCat(type),
+    toAccountId: type === 'transfer' ? book.liveAccounts.find(a => a.id !== defaultAccount())?.id || null : null,
+  })
+  if (type === 'income') applyRuleDefaults()
+}
+
+function onTypeChange (type) {
+  const keep = { amount: f.amount, date: f.date, note: f.note }
+  reset(type)
+  Object.assign(f, keep)
+}
+
+function swap () { [f.accountId, f.toAccountId] = [f.toAccountId, f.accountId] }
+
+watch(() => book.tx.open, isOpen => {
+  if (!isOpen) return
+  const p = book.tx.preset || {}
+  if (p.edit) {
+    const t = p.edit
+    reset(t.type)
+    Object.assign(f, {
+      amount: t.amount, toAmount: t.to_amount, date: t.date, note: t.note, memberId: t.member_id,
+      accountId: t.account_id, toAccountId: t.to_account_id, categoryId: t.category_id,
+    })
+  } else if (p.recurring) {
+    const r = p.recurring
+    reset(r.type)
+    Object.assign(f, { amount: r.amount, date: r.next_date, note: r.name, memberId: r.member_id || book.me?.id, accountId: r.account_id, toAccountId: r.to_account_id, categoryId: r.category_id })
+    if (r.type === 'income') { applyRuleDefaults(); f.accountId = r.account_id }
+  } else {
+    reset(p.type || 'expense')
+  }
+})
+
+function validate () {
+  Object.keys(err).forEach(k => delete err[k])
+  if (!(+f.amount > 0)) err.amount = '請輸入大於 0 的金額'
+  if (f.type !== 'transfer' && !f.categoryId) err.categoryId = '請選擇分類'
+  if (f.type === 'transfer' && f.accountId === f.toAccountId) err.toAccountId = '轉出和轉入不能是同一個帳戶'
+  if (crossCurrency.value && !(+f.toAmount > 0)) err.toAmount = '請輸入轉入的金額'
+  if (f.type === 'income' && f.applyRule && f.deductions?.length) {
+    for (const it of f.deductions) {
+      if (it.kind === 'expense' && (!it.name?.trim() || !(+it.amount > 0) || !it.categoryId)) { err.amount = '扣除項目請填完整（名稱、金額、分類）'; break }
+      if (it.kind === 'transfer' && (!it.toAccountId || (!it.isRest && !(+it.amount > 0)))) { err.amount = '扣除項目請填完整（轉入帳戶、金額）'; break }
+    }
+    if (!err.amount && rest.value < 0) err.amount = '扣除金額超過入帳金額'
+  }
+  return !Object.keys(err).length
+}
+
+async function save (again) {
+  if (!validate()) return
+  saving.value = true
+  const body = {
+    type: f.type, amount: +f.amount, date: f.date, note: f.note, accountId: f.accountId, memberId: f.memberId || null,
+    categoryId: f.type === 'transfer' ? null : f.categoryId,
+    toAccountId: f.type === 'transfer' ? f.toAccountId : null,
+    toAmount: crossCurrency.value ? +f.toAmount : null,
+  }
+  // 扣除項目直接由這個視窗決定（不論是不是套用規則帶出來的），蓋掉伺服器自己找規則的行為
+  const deductions = (f.type === 'income' && f.applyRule && f.deductions?.length)
+    ? f.deductions.map(it => it.kind === 'expense'
+        ? { kind: 'expense', name: it.name, amount: +it.amount, categoryId: it.categoryId }
+        : { kind: 'transfer', toAccountId: it.toAccountId, isRest: !!it.isRest, ...(it.isRest ? {} : { amount: +it.amount }) })
+    : undefined
+  try {
+    let msg
+    if (isEdit.value) {
+      await api.patch(book.url(`/transactions/${editing.value.id}`), body)
+      msg = '已儲存變更'
+    } else if (recurring.value) {
+      const { data } = await api.post(book.url(`/recurring/${recurring.value.id}/post`), {
+        amount: body.amount, toAmount: body.toAmount || undefined, date: body.date, accountId: body.accountId, note: body.note,
+        applyRule: false, deductions,
+      })
+      msg = `已記入 ${data.created.length} 筆紀錄`
+    } else {
+      const { data } = await api.post(book.url('/transactions'), { ...body, applyRule: false, deductions })
+      msg = data.length > 1 ? `已記入收入，並扣除產生 ${data.length - 1} 筆紀錄` : `已新增${TX_TYPES[f.type]} ${fmt(f.amount)}`
+    }
+    LocalStorage.set('lastAccount', f.accountId)
+    $q.notify({ type: 'positive', message: msg })
+    await book.refresh()
+    if (again) {
+      const keep = { accountId: f.accountId, memberId: f.memberId, date: f.date }
+      reset('expense')
+      Object.assign(f, keep)
+    } else {
+      open.value = false
+    }
+  } catch (e) {
+    $q.notify({ type: 'negative', message: errorText(e) })
+  } finally {
+    saving.value = false
+  }
+}
+
+function remove () {
+  const t = editing.value
+  const del = async group => {
+    try {
+      const { data } = await api.delete(book.url(`/transactions/${t.id}`), { params: group ? { group: true } : {} })
+      $q.notify({ type: 'positive', message: `已刪除 ${data.deleted} 筆` })
+      open.value = false
+      await book.refresh()
+    } catch (e) { $q.notify({ type: 'negative', message: errorText(e) }) }
+  }
+  if (t.group_id) {
+    $q.dialog({
+      title: '刪除交易', message: '這筆是分配規則一起產生的，要連同其他紀錄一起刪除嗎？',
+      options: { type: 'radio', model: 'group', items: [{ label: '整組一起刪除', value: 'group' }, { label: '只刪除這一筆', value: 'one' }] },
+      cancel: true, ok: { label: '刪除', color: 'negative' },
+    }).onOk(v => del(v === 'group'))
+  } else {
+    $q.dialog({ title: '刪除交易', message: '確定刪除這筆交易？', cancel: true, ok: { label: '刪除', color: 'negative' } }).onOk(() => del(false))
+  }
+}
+
+function onHide () { book.tx.preset = null }
+</script>
+
+<style scoped>
+.tx-sheet { width: 460px; max-width: 100vw; height: 100%; background: var(--surface); }
+@media (max-width: 1023px) { .tx-sheet { height: auto; max-height: 94vh; border-radius: 20px 20px 0 0 !important; } }
+@media (max-width: 599px) { .tx-sheet { max-height: none; border-radius: 0 !important; } }
+.lbl { font-size: 12px; color: var(--muted); font-weight: 500; margin-bottom: 6px; }
+.cat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.cat { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; border-radius: 12px; border: 1.5px solid transparent;
+  background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.cat[aria-pressed="true"] { border-color: var(--c); background: color-mix(in srgb, var(--c) 10%, var(--surface)); color: var(--c); font-weight: 700; }
+.alloc { background: var(--bg); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.alloc-row { display: flex; flex-direction: column; gap: 6px; background: var(--surface); border-radius: 10px; padding: 8px 10px; }
+.footer { border-top: 1px solid var(--border); }
+.type-toggle { border: 1px solid var(--border); border-radius: 20px; overflow: hidden; }
+</style>

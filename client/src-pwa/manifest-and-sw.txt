@@ -1,0 +1,2 @@
+PWA 使用 Workbox GenerateSW 自動產生 service worker（設定在 quasar.config.js 的 pwa 區塊）。
+API 請求不做快取，避免顯示過期的帳務資料；只快取 App 本身的檔案，讓 App 可以離線開啟。

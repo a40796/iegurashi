@@ -1,0 +1,16 @@
+{
+  "name": "家暮らし",
+  "short_name": "家暮らし",
+  "description": "全家一起生活：記帳、家事分工、購物清單、寶寶成長紀錄",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F6F6FC",
+  "theme_color": "#7A70E0",
+  "lang": "zh-Hant",
+  "icons": [
+    { "src": "icons/icon-192x192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-256x256.png", "sizes": "256x256", "type": "image/png" },
+    { "src": "icons/icon-384x384.png", "sizes": "384x384", "type": "image/png" },
+    { "src": "icons/icon-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

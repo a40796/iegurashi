@@ -1,0 +1,80 @@
+// 設計 tokens：Material Design 3，深色模式自動切換
+:root {
+  --bg: #F7F7F9; --surface: #FFFFFF; --subtle: #F1F1F5; --border: #E9E9EE;
+  --text: #26263A; --muted: #7C7B8C;
+  --c-brand: #7A70E0; --c-food: #E08A3C; --c-transport: #3B82C4; --c-home: #2F8F5B; --c-shopping: #7A5AC8;
+  --c-care: #0F8B8D; --c-baby: #D9668C; --c-housing: #8A6D3B; --c-other: #7C7B8C;
+  --c-income: #2F8F5B; --c-expense: #C8463D; --c-transfer: #3B82C4; --c-warn: #D9822B;
+  // M3 elevation：亮色模式用陰影堆疊層次，色調偏中性，不要太重
+  --elevation-1: 0 1px 2px rgba(20, 20, 30, .05), 0 1px 4px 1px rgba(20, 20, 30, .04);
+  --elevation-2: 0 1px 2px rgba(20, 20, 30, .05), 0 3px 8px 2px rgba(20, 20, 30, .06);
+  --elevation-3: 0 4px 10px 3px rgba(20, 20, 30, .08), 0 1px 3px rgba(20, 20, 30, .08);
+}
+body.body--dark {
+  --bg: #18181F; --surface: #212028; --subtle: #2A2930; --border: #35343C;
+  --text: #EBEBF2; --muted: #9D9CAB;
+  --c-brand: #9D93EE; --c-food: #E79A55; --c-transport: #5C9BD6; --c-home: #4DAA77; --c-shopping: #9A7FDA;
+  --c-care: #33A9AB; --c-baby: #E07FA1; --c-housing: #B8955A; --c-other: #9D9CAB;
+  --c-income: #4DAA77; --c-expense: #E0675E; --c-transfer: #5C9BD6; --c-warn: #E59A4A;
+  // M3 深色模式的「高度」是靠表面色調漸層表現，陰影本身不明顯，所以保留極淡陰影做邊界、主要靠 --surface 比 --bg 亮一階來分層
+  --elevation-1: 0 1px 2px rgba(0, 0, 0, .3), 0 1px 3px 1px rgba(0, 0, 0, .2);
+  --elevation-2: 0 1px 2px rgba(0, 0, 0, .3), 0 2px 6px 2px rgba(0, 0, 0, .25);
+  --elevation-3: 0 4px 8px 3px rgba(0, 0, 0, .3), 0 1px 3px rgba(0, 0, 0, .3);
+}
+// 讓 Quasar 自己的品牌色（color="primary" 等）跟著亮/暗模式的 --c-* 一起變，不然會卡在編譯當下的亮色值
+:root, body.body--dark {
+  --q-primary: var(--c-brand); --q-secondary: var(--c-transfer); --q-accent: var(--c-warn);
+  --q-positive: var(--c-income); --q-negative: var(--c-expense); --q-info: var(--c-transfer); --q-warning: var(--c-warn);
+}
+body { background: var(--bg); color: var(--text); font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif; }
+.num { font-variant-numeric: tabular-nums; }
+.text-muted { color: var(--muted) !important; }
+.text-income { color: var(--c-income) !important; }
+.text-expense { color: var(--c-expense) !important; }
+.text-transfer { color: var(--c-transfer) !important; }
+.text-warn { color: var(--c-warn) !important; }
+
+.page { max-width: 1240px; margin: 0 auto; padding: 28px 32px 48px; }
+@media (max-width: 1023px) { .page { padding: 14px 16px 96px; } }
+.page-head { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+.page-head .t { flex: 1; min-width: 200px; }
+.page-head h1 { margin: 2px 0 0; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spacing: 0; }
+.page-head p { margin: 0; color: var(--muted); font-size: 13px; }
+
+.card { background: var(--surface); border-radius: 20px; padding: 20px; box-shadow: var(--elevation-1); }
+.card h2 { font-size: 16px; font-weight: 700; margin: 0; line-height: 1.4; }
+.card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.card-head h2 { flex: 1; }
+.sub { color: var(--muted); font-size: 12px; margin: 0; }
+
+.grid { display: grid; gap: 16px; }
+.grid-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid-main { grid-template-columns: minmax(0, 1fr) 360px; align-items: start; }
+.grid-overview { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 320px; align-items: start; }
+@media (max-width: 1023px) {
+  .grid-5, .grid-4 { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grid-3, .grid-2, .grid-main, .grid-overview { grid-template-columns: 1fr; }
+}
+.col-stack { display: flex; flex-direction: column; gap: 16px; }
+
+.bar { height: 8px; border-radius: 99px; background: var(--subtle); overflow: hidden; }
+.bar > span { display: block; height: 100%; border-radius: 99px; background: var(--c); }
+.stackbar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--subtle); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 99px; color: var(--c);
+  background: color-mix(in srgb, var(--c) 15%, var(--surface)); vertical-align: 1px; white-space: nowrap; }
+.soft { background: color-mix(in srgb, var(--c) 14%, var(--surface)); }
+.empty { padding: 28px 12px; text-align: center; color: var(--muted); }
+.row-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
+.row-item + .row-item { border-top: 1px solid var(--border); }
+.row-item .m { flex: 1; min-width: 0; }
+.row-item small { display: block; color: var(--muted); font-size: 12px; }
+.clickable { cursor: pointer; border-radius: 12px; }
+.clickable:hover { background: color-mix(in srgb, var(--c-brand) 8%, var(--bg)); }
+.rolebar { background: color-mix(in srgb, var(--c-transfer) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--c-transfer) 35%, var(--border));
+  border-radius: 16px; padding: 10px 14px; margin-bottom: 16px; font-size: 13px; }
+.q-dialog__inner > .q-card.sheet { width: 480px; max-width: 100vw; border-radius: 28px; box-shadow: var(--elevation-3); }
+.amount-input .q-field__native { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }

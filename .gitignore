@@ -1,0 +1,13 @@
+node_modules/
+.env
+dist/
+.claude/
+server/uploads/*
+!server/uploads/.gitkeep
+.quasar/
+src-capacitor/android/
+src-capacitor/ios/
+src-capacitor/www/
+src-capacitor/node_modules/
+*.log
+.DS_Store

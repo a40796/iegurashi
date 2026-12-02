@@ -1,0 +1,11 @@
+{
+  "appId": "app.jiazhangben",
+  "appName": "家暮らし",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "SplashScreen": { "launchAutoHide": false }
+  }
+}
