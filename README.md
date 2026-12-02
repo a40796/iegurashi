@@ -1,6 +1,15 @@
 # 家暮らし
 
+[![Live Demo](https://img.shields.io/badge/demo-app.kansoapp.org-5B4FE8?style=flat-square)](https://app.kansoapp.org/#/)
+[![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?style=flat-square&logo=node.js&logoColor=white)](server/package.json)
+[![Vue 3](https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&logo=vue.js&logoColor=white)](client/package.json)
+[![Quasar](https://img.shields.io/badge/Quasar-2-1976D2?style=flat-square&logo=quasar&logoColor=white)](client/package.json)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-13%2B-4169E1?style=flat-square&logo=postgresql&logoColor=white)](server/migrations)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
+
 一開始只是想記個帳，後來陸續把家事分工、購物清單、小孩的身高體重都塞進同一套系統，索性改名叫「家暮らし」，不再只是帳本。同一份前端可以打包成 **Web（PWA）**、**手機 App（Android / iOS）**、**桌面版**，共用同一套後端 API。
+
+**🔗 線上體驗：[app.kansoapp.org](https://app.kansoapp.org/#/)**（註冊新帳號即可建立自己的帳本；本機跑的話可以用 `npm run seed:demo` 建一組帶示範資料的帳號）
 
 技術上：Quasar 2 + Vue 3（Composition API）+ Pinia 前端，Node.js / Express / PostgreSQL 後端，JWT 驗證、zod 做輸入檢查。
 
