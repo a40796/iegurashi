@@ -127,8 +127,11 @@ const schemas = {
     ],
   },
   Budget: { type: 'object', properties: { category_id: uuid, amount: money } },
-  Goal: { type: 'object', properties: { id: uuid, name: { type: 'string' }, target: money, saved: money, deadline: date, account_id: uuid, color } },
-  GoalInput: { type: 'object', properties: { name: { type: 'string', example: '旅遊基金' }, target: { type: 'number', example: 120000 }, saved: { type: 'number', description: '只有新增時可以設定' }, deadline: date, accountId: uuid, color } },
+  FundNote: { type: 'object', properties: { id: uuid, name: { type: 'string' }, amount: money, sort: { type: 'integer' } } },
+  FundNoteInput: {
+    type: 'object', required: ['items'],
+    properties: { items: { type: 'array', items: { type: 'object', required: ['name', 'amount'], properties: { name: { type: 'string', example: '出國用' }, amount: { type: 'number', example: 50000 } } } } },
+  },
   RuleItem: {
     type: 'object',
     properties: {
@@ -238,7 +241,7 @@ const schemas = {
     type: 'object',
     properties: {
       book: ref('Book'), me: ref('Me'), members: arr('Member'), accounts: arr('Account'), categories: arr('Category'),
-      budgets: arr('Budget'), goals: arr('Goal'), rules: arr('Rule'), recurring: arr('Recurring'),
+      budgets: arr('Budget'), rules: arr('Rule'), recurring: arr('Recurring'),
       invites: { ...arr('Invite'), description: '只有管理者看得到' },
     },
   },
@@ -272,7 +275,7 @@ export const openapi = {
     { name: '分類' },
     { name: '交易', description: '支出、收入、轉帳' },
     { name: '預算' },
-    { name: '存錢目標' },
+    { name: '資金分配筆記', description: '把現在累積的錢自由列幾項分配，純粹是自己的筆記' },
     { name: '分配規則', description: '收入入帳時自動產生固定支出與轉帳' },
     { name: '定期收支' },
     { name: '報表' },
@@ -398,20 +401,12 @@ export const openapi = {
       delete: op('預算', '移除預算', { role: 'owner', params: [bookId, idParam('categoryId', '分類 ID')], res: noContent, codes: [403, 404] }),
     },
 
-    '/books/{bookId}/goals': {
-      get: op('存錢目標', '目標列表', { role: 'member', params: [bookId], res: ok(arr('Goal')), codes: [404] }),
-      post: op('存錢目標', '新增目標', { role: 'owner', params: [bookId], req: body(ref('GoalInput')), res: created(ref('Goal')), codes: [403, 404] }),
-    },
-    '/books/{bookId}/goals/{id}': {
-      patch: op('存錢目標', '修改目標', { role: 'owner', params: [bookId, idParam()], req: body(ref('GoalInput')), res: ok(ref('Goal')), codes: [403, 404] }),
-      delete: op('存錢目標', '刪除目標', { role: 'owner', params: [bookId, idParam()], description: '保留的金額會回到帳戶的可用餘額', res: noContent, codes: [403, 404] }),
-    },
-    '/books/{bookId}/goals/{id}/move': {
-      post: op('存錢目標', '存入或取出', {
-        role: 'editor', params: [bookId, idParam()], codes: [403, 404],
-        description: '存入不能超過帳戶可用金額（餘額 − 已保留）；取出不能超過已存金額',
-        req: body({ type: 'object', required: ['amount', 'direction'], properties: { amount: money, direction: { type: 'integer', enum: [1, -1], description: '1 存入 / -1 取出' } } }),
-        res: ok(ref('Goal')),
+    '/books/{bookId}/fund-notes': {
+      get: op('資金分配筆記', '筆記列表', { role: 'member', params: [bookId], res: ok(arr('FundNote')), codes: [404] }),
+      put: op('資金分配筆記', '整份覆蓋', {
+        role: 'editor', params: [bookId], codes: [403, 404],
+        description: '純粹是自己的筆記，不會變成支出或收入，也不會動到帳戶的錢；總額不能超過目前所有帳戶加起來的錢',
+        req: body(ref('FundNoteInput')), res: ok(arr('FundNote')),
       }),
     },
 

@@ -1,72 +1,99 @@
 <template>
   <q-page class="page">
     <div class="page-head">
-      <div class="t"><p>目標是帳戶裡「保留」的錢，不用另開帳戶</p><h1>存錢目標</h1></div>
-      <q-btn v-if="book.canManage" unelevated color="primary" no-caps icon="add" label="新增目標" @click="openNew" />
+      <div class="t"><p>把現在累積的錢自由列幾項分配，純粹是自己的筆記</p><h1>資金分配筆記</h1></div>
     </div>
-    <div v-if="book.goals.length" class="grid grid-3">
-      <div v-for="g in book.goals" :key="g.id" class="card">
-        <div class="row items-start no-wrap q-gutter-x-sm">
-          <div class="col"><b class="text-body1">{{ g.name }}</b><div class="sub">期限 {{ g.deadline.slice(0, 7).replace('-', '/') }}，保留在{{ book.acc(g.account_id).name }}</div></div>
-          <span class="tag" :style="{ '--c': cvar(g.color) }">{{ Math.round(g.saved / g.target * 100) }}%</span>
-          <q-btn v-if="book.canManage" flat dense no-caps color="primary" label="編輯" @click="openEdit(g)" />
-        </div>
-        <div class="text-h6 text-weight-bold num q-my-sm">{{ fmt(g.saved) }} <span class="sub">/ {{ fmt(g.target) }}</span></div>
-        <ProgressBar :pct="g.saved / g.target * 100" :color="g.color" :height="10" />
-        <div class="text-caption text-weight-bold q-mt-sm" :style="{ color: cvar(g.color) }">{{ needText(g) }}</div>
-        <div v-if="book.canEdit" class="row q-gutter-sm q-mt-sm no-wrap">
-          <q-input v-model.number="amounts[g.id]" type="number" dense outlined placeholder="金額" class="col" />
-          <q-btn unelevated color="primary" no-caps label="存入" @click="move(g, 1)" />
-          <q-btn outline no-caps label="取出" @click="move(g, -1)" />
-        </div>
-        <div class="sub q-mt-xs num">{{ book.acc(g.account_id).name }}可用 {{ fmtS(book.acc(g.account_id).balance - book.acc(g.account_id).reserved) }}</div>
-      </div>
-    </div>
-    <div v-else class="card empty">還沒有存錢目標。例如：年度存款、旅遊基金、緊急預備金</div>
 
-    <EntityDialog v-model="e.open.value" :title="form.id ? '編輯目標' : '新增存錢目標'" :saving="e.saving.value" :deletable="!!form.id" delete-label="刪除目標" @save="save" @delete="remove">
-      <q-input v-model="form.name" outlined label="名稱" placeholder="例如：緊急預備金" />
-      <div class="row q-col-gutter-sm">
-        <q-input class="col-6" v-model.number="form.target" type="number" outlined label="目標金額" />
-        <q-input class="col-6" v-model="form.deadline" type="date" outlined label="期限" stack-label />
+    <div class="card">
+      <div class="row items-center no-wrap">
+        <div class="col">
+          <div class="text-weight-bold">現在累積金額分配</div>
+          <div class="sub">目前所有帳戶共 {{ fmt(totalBalance) }}，純粹自己記錄想怎麼分配，不會變成支出或收入</div>
+        </div>
+        <q-btn v-if="book.canEdit" flat dense no-caps color="primary" :label="fundNotes.length ? '編輯' : '分配'" @click="openFundAlloc" />
       </div>
-      <q-select v-model="form.accountId" outlined emit-value map-options label="錢保留在哪個帳戶" :options="book.liveAccounts.map(a => ({ label: a.name, value: a.id }))" />
-      <q-input v-if="!form.id" v-model.number="form.saved" type="number" outlined label="目前已存" />
-      <div><div class="text-caption text-muted q-mb-xs">顏色</div><ColorPicker v-model="form.color" /></div>
-    </EntityDialog>
+      <div v-if="fundNotes.length" class="row q-gutter-xs q-mt-sm">
+        <span v-for="n in fundNotes" :key="n.id" class="chip">{{ n.name }} {{ fmt(n.amount) }}</span>
+      </div>
+      <div v-if="fundNotes.length" class="text-caption q-mt-xs" :class="fundNotesTotal > totalBalance ? 'text-negative text-weight-bold' : 'text-muted'">
+        {{ fundNotesTotal > totalBalance ? `⚠ 分配總額 ${fmt(fundNotesTotal)} 超過目前累積的 ${fmt(totalBalance)}` : `還有 ${fmt(totalBalance - fundNotesTotal)} 還沒分配` }}
+      </div>
+      <div v-else class="empty">還沒有分配，點「分配」開始列細項</div>
+    </div>
+
+    <!-- 現在累積金額分配 -->
+    <q-dialog v-model="alloc.open.value">
+      <q-card class="sheet">
+        <q-card-section class="row items-center">
+          <div class="text-h6 col">現在累積金額分配</div>
+          <q-btn flat round dense icon="close" v-close-popup />
+        </q-card-section>
+        <q-card-section class="q-gutter-y-sm">
+          <div class="sub">把目前所有帳戶加起來的 {{ fmt(totalBalance) }} 自由列幾項，純粹是自己的筆記，不會變成支出或收入，也不會動到帳戶的錢</div>
+          <div v-for="(it, i) in allocItems" :key="i" class="alloc-row">
+            <div class="row items-center no-wrap">
+              <b class="col text-caption text-muted">細項</b>
+              <q-btn flat dense round size="sm" icon="arrow_upward" :disable="i === 0" aria-label="往上移" @click="moveAllocItem(i, -1)" />
+              <q-btn flat dense round size="sm" icon="arrow_downward" :disable="i === allocItems.length - 1" aria-label="往下移" @click="moveAllocItem(i, 1)" />
+              <q-btn flat dense round size="sm" icon="close" aria-label="移除這項" @click="allocItems.splice(i, 1)" />
+            </div>
+            <div class="row q-col-gutter-sm">
+              <q-input class="col-7" v-model="it.name" dense outlined placeholder="名稱，例如：出國用" />
+              <q-input class="col-5" v-model.number="it.amount" type="number" dense outlined placeholder="金額" />
+            </div>
+          </div>
+          <q-btn outline dense no-caps icon="add" label="新增細項" @click="allocItems.push({ name: '', amount: null })" />
+          <div v-if="allocItems.length" class="text-caption text-weight-bold" :class="allocTotal > totalBalance ? 'text-negative' : 'text-positive'">{{ allocSummary }}</div>
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn unelevated color="primary" no-caps label="儲存分配" :loading="alloc.saving.value" @click="saveAlloc" />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
   </q-page>
 </template>
 <script setup>
-import { reactive } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useQuasar } from 'quasar'
 import { useBookStore } from 'stores/book'
 import { useEntity } from 'components/useEntity'
-import { cvar, fmt, fmtS, today } from 'src/utils/format'
-import ProgressBar from 'components/ProgressBar.vue'
-import EntityDialog from 'components/EntityDialog.vue'
-import ColorPicker from 'components/ColorPicker.vue'
+import { api } from 'boot/api'
+import { fmt } from 'src/utils/format'
 
+const $q = useQuasar()
 const book = useBookStore()
-const e = useEntity()
-const form = reactive({})
-const amounts = reactive({})
 
-function needText (g) {
-  const remain = Math.max(0, g.target - g.saved)
-  if (!remain) return '已達成'
-  const [y, m] = g.deadline.split('-').map(Number)
-  const [ty, tm] = today().split('-').map(Number)
-  const months = Math.max(1, (y - ty) * 12 + m - tm)
-  return `還差 ${fmt(remain)}，每月存 ${fmt(Math.ceil(remain / months))}`
+const totalBalance = computed(() => book.liveAccounts.reduce((s, a) => s + a.balance * a.rate, 0))
+const fundNotes = ref([])
+onMounted(async () => { fundNotes.value = (await api.get(book.url('/fund-notes'))).data })
+const fundNotesTotal = computed(() => fundNotes.value.reduce((s, n) => s + +n.amount, 0))
+
+const alloc = useEntity()
+const allocItems = reactive([])
+const allocTotal = computed(() => allocItems.reduce((s, i) => s + (+i.amount || 0), 0))
+const allocSummary = computed(() => {
+  const over = allocTotal.value - totalBalance.value
+  return over > 0 ? `分配總額超過 ${fmt(over)}，請調低` : `已分配 ${fmt(allocTotal.value)}，未分配 ${fmt(totalBalance.value - allocTotal.value)}`
+})
+
+function openFundAlloc () {
+  allocItems.splice(0, allocItems.length, ...fundNotes.value.map(i => ({ name: i.name, amount: i.amount })))
+  alloc.open.value = true
 }
-function openNew () { Object.assign(form, { id: null, name: '', target: null, deadline: '', accountId: book.liveAccounts[0]?.id, saved: 0, color: 'home' }); e.open.value = true }
-function openEdit (g) { Object.assign(form, { id: g.id, name: g.name, target: g.target, deadline: g.deadline, accountId: g.account_id, color: g.color }); e.open.value = true }
-function save () {
-  const body = { name: form.name, target: form.target, deadline: form.deadline, accountId: form.accountId, color: form.color }
-  return e.run(api => form.id ? api.patch(book.url(`/goals/${form.id}`), body) : api.post(book.url('/goals'), { ...body, saved: form.saved || 0 }), '已儲存目標')
+function moveAllocItem (i, dir) {
+  const j = i + dir
+  if (j < 0 || j >= allocItems.length) return
+  ;[allocItems[i], allocItems[j]] = [allocItems[j], allocItems[i]]
 }
-const remove = () => e.confirmDelete(`刪除「${form.name}」？保留的金額會回到帳戶可用餘額`, api => api.delete(book.url(`/goals/${form.id}`)))
-async function move (g, direction) {
-  const ok = await e.run(api => api.post(book.url(`/goals/${g.id}/move`), { amount: amounts[g.id], direction }), direction > 0 ? `已存入「${g.name}」` : `已從「${g.name}」取出`)
-  if (ok) amounts[g.id] = null
+function saveAlloc () {
+  for (const it of allocItems) {
+    if (!it.name?.trim() || !(+it.amount > 0)) { $q.notify({ type: 'negative', message: '細項請填完整（名稱、金額）' }); return }
+  }
+  const items = allocItems.map(i => ({ name: i.name, amount: +i.amount }))
+  return alloc.run(async a => { fundNotes.value = (await a.put(book.url('/fund-notes'), { items })).data }, '已儲存分配')
 }
 </script>
+<style scoped>
+.chip { background: var(--surface); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 700; }
+.alloc-row { display: flex; flex-direction: column; gap: 6px; background: var(--bg); border-radius: 10px; padding: 8px 10px; }
+</style>

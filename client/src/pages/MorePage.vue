@@ -17,7 +17,7 @@ import { fmtS } from 'src/utils/format'
 const book = useBookStore()
 const items = computed(() => [
   { to: 'accounts', label: '帳戶', icon: 'account_balance_wallet', sub: `${book.liveAccounts.length} 個 · 總資產 ${fmtS(book.liveAccounts.reduce((s, a) => s + a.balance * a.rate, 0))}` },
-  { to: 'goals', label: '存錢目標', icon: 'savings', sub: `${book.goals.length} 個` },
+  { to: 'goals', label: '資金分配筆記', icon: 'edit_note', sub: '記錄現在累積的錢想怎麼分配' },
   { to: 'shopping', label: '購物清單', icon: 'shopping_cart', sub: '全家共用，即時同步' },
   { to: 'chores', label: '家事分工', icon: 'checklist', sub: '看板管理，完成就打卡' },
   { to: 'growth', label: '寶寶成長', icon: 'child_care', sub: '身高體重、疫苗、照片時間軸' },

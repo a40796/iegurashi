@@ -59,15 +59,6 @@
           </div>
           <div v-if="!upcoming.length" class="empty">45 天內沒有定期收支</div>
         </div>
-        <div class="card">
-          <div class="card-head"><h2>存錢目標</h2><q-btn flat dense no-caps color="primary" label="查看" :to="{ name: 'goals' }" /></div>
-          <div v-for="g in book.goals" :key="g.id" class="q-mb-md">
-            <div class="row justify-between text-weight-bold text-body2 q-mb-xs"><span>{{ g.name }}</span><span :style="{ color: cvar(g.color) }">{{ Math.round(g.saved / g.target * 100) }}%</span></div>
-            <ProgressBar :pct="g.saved / g.target * 100" :color="g.color" />
-            <div class="sub num q-mt-xs">{{ fmt(g.saved) }} / {{ fmt(g.target) }}</div>
-          </div>
-          <div v-if="!book.goals.length" class="empty">還沒有目標</div>
-        </div>
       </div>
     </div>
   </q-page>

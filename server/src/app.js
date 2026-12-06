@@ -13,7 +13,7 @@ import accounts from './routes/accounts.js';
 import categories from './routes/categories.js';
 import transactions from './routes/transactions.js';
 import budgets from './routes/budgets.js';
-import goals from './routes/goals.js';
+import fundNotes from './routes/fundNotes.js';
 import rules from './routes/rules.js';
 import recurring from './routes/recurring.js';
 import reports from './routes/reports.js';
@@ -59,7 +59,7 @@ export function createApp() {
   book.use('/categories', categories);
   book.use('/transactions', transactions);
   book.use('/budgets', budgets);
-  book.use('/goals', goals);
+  book.use('/fund-notes', fundNotes);
   book.use('/rules', rules);
   book.use('/recurring', recurring);
   book.use('/reports', reports);

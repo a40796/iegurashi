@@ -10,7 +10,7 @@
         <template #prepend><q-icon name="search" /></template>
       </q-input>
       <q-btn-toggle v-model="f.type" dense no-caps unelevated toggle-color="primary" class="col-auto"
-        :options="[{ label: '全部', value: null }, { label: '支出', value: 'expense' }, { label: '收入', value: 'income' }, { label: '轉帳', value: 'transfer' }]" />
+        :options="[{ label: '全部', value: null }, { label: '支出', value: 'expense' }, { label: '收入', value: 'income' }, { label: '轉帳', value: 'transfer' }, { label: '薪資支出', value: 'salary' }]" />
       <q-select v-model="f.accountId" dense outlined clearable emit-value map-options :options="book.accounts.map(a => ({ label: a.name, value: a.id }))" label="帳戶" class="col" style="min-width: 130px" />
       <q-select v-model="f.memberId" dense outlined clearable emit-value map-options :options="book.members.map(m => ({ label: m.name, value: m.id }))" label="成員" class="col" style="min-width: 110px" />
       <q-select v-model="f.categoryId" dense outlined clearable emit-value map-options :options="book.categories.map(c => ({ label: c.name, value: c.id }))" label="分類" class="col" style="min-width: 110px" />
@@ -59,7 +59,7 @@ const amountText = t => {
   return t.type === 'income' ? '+' + v : t.type === 'expense' ? '−' + v : v
 }
 const rows = computed(() => txs.value.filter(t =>
-  (!f.type || t.type === f.type) &&
+  (!f.type || (f.type === 'salary' ? t.is_memo : t.type === f.type && !t.is_memo)) &&
   (!f.accountId || t.account_id === f.accountId || t.to_account_id === f.accountId) &&
   (!f.memberId || t.member_id === f.memberId) &&
   (!f.categoryId || t.category_id === f.categoryId) &&

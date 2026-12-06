@@ -69,13 +69,12 @@ r.post('/', ah(async (req, res) => {
 /** 一次取回帳本的所有參考資料，前端啟動時用 */
 r.get('/:bookId/bootstrap', loadBook, ah(async (req, res) => {
   const id = req.bookId;
-  const [book, members, accounts, categories, budgets, goals, rules, items, recurring, invites] = await Promise.all([
+  const [book, members, accounts, categories, budgets, rules, items, recurring, invites] = await Promise.all([
     query('SELECT * FROM books WHERE id = $1', [id]),
     query('SELECT id, user_id, name, color, role, archived, line_user_id FROM members WHERE book_id = $1 ORDER BY created_at', [id]),
     accountsWithBalance({ query }, id),
     query('SELECT * FROM categories WHERE book_id = $1 ORDER BY kind, sort, created_at', [id]),
     query('SELECT category_id, amount FROM budgets WHERE book_id = $1', [id]),
-    query('SELECT * FROM goals WHERE book_id = $1 ORDER BY created_at', [id]),
     query('SELECT * FROM rules WHERE book_id = $1 ORDER BY created_at', [id]),
     query('SELECT ri.* FROM rule_items ri JOIN rules r ON r.id = ri.rule_id WHERE r.book_id = $1 ORDER BY ri.position', [id]),
     query('SELECT * FROM recurring WHERE book_id = $1 ORDER BY next_date', [id]),
@@ -90,7 +89,6 @@ r.get('/:bookId/bootstrap', loadBook, ah(async (req, res) => {
     accounts,
     categories: categories.rows,
     budgets: budgets.rows,
-    goals: goals.rows,
     rules: rules.rows.map(rl => ({ ...rl, items: items.rows.filter(i => i.rule_id === rl.id) })),
     recurring: recurring.rows,
     invites: invites.rows,

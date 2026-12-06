@@ -40,7 +40,7 @@ await withTx(async db => {
     for (const [d, c, v, n] of days) await tx({ type: 'expense', amount: v + k * 37, categoryId: C[c], accountId: joint, memberId: d % 2 ? me : hua, date: `${m}-${String(d).padStart(2, '0')}`, note: n });
   }
   await tx({ type: 'expense', amount: 45, categoryId: C['餐飲'], accountId: usd, memberId: me, date: `${ym()}-02`, note: '出差午餐' });
-  await db.query('INSERT INTO goals (book_id, name, target, saved, deadline, account_id, color) VALUES ($1,$2,$3,$4,$5,$6,$7)', [b.id, '旅遊基金', 120000, 40000, `${new Date().getFullYear() + 1}-08-31`, joint, 'transport']);
+  await db.query('INSERT INTO fund_notes (book_id, name, amount, sort) VALUES ($1,$2,$3,0), ($1,$4,$5,1)', [b.id, '出國用', 50000, '緊急預備', 30000]);
   await db.query('INSERT INTO recurring (book_id, name, type, amount, is_approx, category_id, account_id, member_id, unit, day, next_date) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
     [b.id, '小明 薪資', 'income', 62000, true, C['薪資'], salary, me, 'm', 5, `${ym(1)}-05`]);
   await db.query('INSERT INTO recurring (book_id, name, type, amount, category_id, account_id, member_id, unit, day, next_date, auto, is_fixed) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true,true)',

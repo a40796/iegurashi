@@ -28,7 +28,6 @@ export const useBookStore = defineStore('book', {
     accounts: s => s.data?.accounts || [],
     liveAccounts: s => (s.data?.accounts || []).filter(a => !a.archived),
     categories: s => s.data?.categories || [],
-    goals: s => s.data?.goals || [],
     rules: s => s.data?.rules || [],
     recurring: s => s.data?.recurring || [],
     invites: s => s.data?.invites || [],

@@ -118,6 +118,8 @@
             <div v-for="(it, i) in f.deductions" :key="i" class="alloc-row">
               <div class="row items-center no-wrap">
                 <b class="col text-caption text-muted">支出</b>
+                <q-btn flat dense round size="sm" icon="arrow_upward" :disable="i === 0" aria-label="往上移" @click="moveDeduction(i, -1)" />
+                <q-btn flat dense round size="sm" icon="arrow_downward" :disable="i === f.deductions.length - 1" aria-label="往下移" @click="moveDeduction(i, 1)" />
                 <q-btn flat dense round size="sm" icon="close" aria-label="移除這項" @click="f.deductions.splice(i, 1)" />
               </div>
               <div class="row q-col-gutter-sm">
@@ -127,7 +129,7 @@
               </div>
             </div>
             <div class="row q-gutter-sm">
-              <q-btn outline dense no-caps icon="add" label="新增細項" @click="addDeduction('expense')" />
+              <q-btn outline dense no-caps icon="add" label="新增細項" @click="addDeduction('expense', salaryExpenseCatId)" />
             </div>
             <div v-if="f.deductions.length" class="text-caption text-weight-bold" :class="salaryNet < 0 ? 'text-negative' : 'text-positive'">{{ salaryAllocText }}</div>
           </div>
@@ -233,9 +235,18 @@ function applyRuleDefaults () {
   }
 }
 
-function addDeduction (kind) {
-  if (kind === 'expense') f.deductions.push({ kind: 'expense', name: '', amount: null, categoryId: book.liveCats('expense')[0]?.id || null })
+const salaryExpenseCatId = computed(() => book.liveCats('expense').find(c => c.name === '薪資支出')?.id || null)
+
+function addDeduction (kind, categoryId) {
+  if (kind === 'expense') f.deductions.push({ kind: 'expense', name: '', amount: null, categoryId: categoryId || book.liveCats('expense')[0]?.id || null })
   else f.deductions.push({ kind: 'transfer', toAccountId: accountOptions.value.find(a => a.value !== f.accountId)?.value || null, amount: null, isRest: false })
+}
+
+function moveDeduction (i, dir) {
+  const j = i + dir
+  if (j < 0 || j >= f.deductions.length) return
+  const arr = f.deductions
+  ;[arr[i], arr[j]] = [arr[j], arr[i]]
 }
 
 function onRestToggle (it) {

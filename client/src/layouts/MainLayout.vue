@@ -106,7 +106,7 @@ const nav = [
   { to: 'budget', label: '預算', icon: 'pie_chart' },
   { to: 'reports', label: '報表', icon: 'bar_chart' },
   { to: 'accounts', label: '帳戶', icon: 'account_balance_wallet' },
-  { to: 'goals', label: '存錢目標', icon: 'savings' },
+  { to: 'goals', label: '資金分配筆記', icon: 'edit_note' },
   { to: 'shopping', label: '購物清單', icon: 'shopping_cart' },
   { to: 'chores', label: '家事分工', icon: 'checklist' },
   { to: 'growth', label: '寶寶成長', icon: 'child_care' },
