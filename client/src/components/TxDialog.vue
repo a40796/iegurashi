@@ -167,7 +167,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useQuasar, LocalStorage } from 'quasar'
 import { useBookStore } from 'stores/book'
 import { api, errorText } from 'boot/api'
-import { cvar, fmt, today, TX_TYPES } from 'src/utils/format'
+import { cvar, fmt, dateInMonth, TX_TYPES } from 'src/utils/format'
 import CatIcon from './CatIcon.vue'
 
 const $q = useQuasar()
@@ -256,7 +256,7 @@ function onRestToggle (it) {
 function reset (type = 'expense') {
   Object.keys(err).forEach(k => delete err[k])
   Object.assign(f, {
-    type, amount: null, toAmount: null, date: today(), note: '', applyRule: true, deductions: [], groupId: null,
+    type, amount: null, toAmount: null, date: dateInMonth(book.month), note: '', applyRule: true, deductions: [], groupId: null,
     memberId: book.me?.id, accountId: defaultAccount(),
     categoryId: type === 'transfer' ? null : firstCat(type),
     toAccountId: type === 'transfer' ? book.liveAccounts.find(a => a.id !== defaultAccount())?.id || null : null,

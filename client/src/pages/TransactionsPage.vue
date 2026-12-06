@@ -81,7 +81,10 @@ const columns = [
   { name: 'member', label: '成員', align: 'left', field: t => book.mem(t.member_id).name, classes: 'text-muted' },
   { name: 'amount', label: '金額', field: 'amount', align: 'right' },
 ]
-function open (t) { if (book.canEdit) book.openTx({ edit: t }) }
+function open (t) {
+  if (t.group_id && (t.type === 'income' || t.is_memo)) { book.viewSalaryGroup(t.group_id); return }
+  if (book.canEdit) book.openTx({ edit: t })
+}
 </script>
 
 <style scoped>

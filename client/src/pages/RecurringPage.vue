@@ -21,9 +21,11 @@
         <div class="card">
           <div class="card-head"><h2>收入分配規則</h2><q-btn v-if="book.canManage" flat dense no-caps color="primary" icon="add" label="新增" @click="openRule()" /></div>
           <p class="sub q-mb-sm">某位成員的某種收入入帳時，自動記下固定支出並轉帳到其他帳戶；如果是薪資，裡面的固定支出項目也會變成「薪資」頁籤的細項範本，記薪水時自動帶出、可自行增減</p>
-          <div v-for="rl in book.rules" :key="rl.id" class="row-item clickable q-px-sm" @click="openRule(rl)">
-            <div class="m"><b>{{ rl.name }}</b><small>{{ book.mem(rl.member_id).name }}的{{ book.cat(rl.category_id).name }} · 固定支出 {{ rl.items.filter(i => i.kind === 'expense').length }} 項 · 轉帳 {{ rl.items.filter(i => i.kind === 'transfer').length }} 筆</small></div>
-            <q-icon name="chevron_right" class="text-muted" />
+          <div v-for="(rl, i) in book.rules" :key="rl.id" class="row-item q-px-sm">
+            <div class="m clickable" @click="openRule(rl)"><b>{{ rl.name }}</b><small>{{ book.mem(rl.member_id).name }}的{{ book.cat(rl.category_id).name }} · 固定支出 {{ rl.items.filter(i => i.kind === 'expense').length }} 項 · 轉帳 {{ rl.items.filter(i => i.kind === 'transfer').length }} 筆</small></div>
+            <q-btn v-if="book.canManage" flat dense round size="sm" icon="arrow_upward" :disable="i === 0" aria-label="往上移" @click="moveRule(rl, -1)" />
+            <q-btn v-if="book.canManage" flat dense round size="sm" icon="arrow_downward" :disable="i === book.rules.length - 1" aria-label="往下移" @click="moveRule(rl, 1)" />
+            <q-icon name="chevron_right" class="text-muted clickable" @click="openRule(rl)" />
           </div>
           <div v-if="!book.rules.length" class="sub">還沒有規則</div>
         </div>
@@ -69,7 +71,12 @@
       <q-select v-model="ru.accountId" outlined emit-value map-options label="收入存入帳戶" :options="accOpts" />
       <div class="text-caption text-muted">入帳後依序執行</div>
       <div v-for="(it, i) in ru.items" :key="i" class="item">
-        <div class="row items-center"><b class="col text-caption text-muted">{{ it.kind === 'expense' ? '固定支出' : '轉帳' }}</b><q-btn flat dense size="sm" color="negative" no-caps label="移除" @click="ru.items.splice(i, 1)" /></div>
+        <div class="row items-center">
+          <b class="col text-caption text-muted">{{ it.kind === 'expense' ? '固定支出' : '轉帳' }}</b>
+          <q-btn flat dense round size="sm" icon="arrow_upward" :disable="i === 0" aria-label="往上移" @click="moveRuleItem(i, -1)" />
+          <q-btn flat dense round size="sm" icon="arrow_downward" :disable="i === ru.items.length - 1" aria-label="往下移" @click="moveRuleItem(i, 1)" />
+          <q-btn flat dense size="sm" color="negative" no-caps label="移除" @click="ru.items.splice(i, 1)" />
+        </div>
         <div v-if="it.kind === 'expense'" class="row q-col-gutter-sm">
           <q-input class="col-12 col-sm-5" v-model="it.name" dense outlined placeholder="名稱" />
           <q-input class="col-6 col-sm-3" v-model.number="it.amount" type="number" dense outlined placeholder="金額" />
@@ -146,6 +153,14 @@ function saveRule () {
   return rule.run(a => id ? a.put(book.url(`/rules/${id}`), body) : a.post(book.url('/rules'), body), '已儲存規則')
 }
 const removeRule = () => rule.confirmDelete(`刪除「${ru.name}」？`, a => a.delete(book.url(`/rules/${ru.id}`)))
+function moveRuleItem (i, dir) {
+  const j = i + dir
+  if (j < 0 || j >= ru.items.length) return
+  ;[ru.items[i], ru.items[j]] = [ru.items[j], ru.items[i]]
+}
+async function moveRule (rl, direction) {
+  try { await api.post(book.url(`/rules/${rl.id}/move`), { direction }); await book.refresh() } catch (e) { $q.notify({ type: 'negative', message: errorText(e) }) }
+}
 </script>
 <style scoped>
 .date-box { display: grid; place-items: center; width: 48px; height: 34px; border-radius: 8px; background: var(--bg); color: var(--muted); font-weight: 700; font-size: 12px; flex: none; }

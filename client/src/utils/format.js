@@ -18,6 +18,8 @@ export const shiftMonth = (m, d) => {
   return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}`
 }
 export const daysInMonth = m => { const [y, mm] = m.split('-').map(Number); return new Date(y, mm, 0).getDate() }
+/** 新增交易預設日期：若正在瀏覽的月份不是本月，用該月份對應的日期（避免記成當下實際月份） */
+export const dateInMonth = m => `${m}-${pad(Math.min(new Date().getDate(), daysInMonth(m)))}`
 export const daysLeft = m => {
   const cur = thisMonth()
   if (m < cur) return 0

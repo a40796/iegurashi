@@ -14,6 +14,7 @@ export const useBookStore = defineStore('book', {
     month: thisMonth(),
     version: 0, // 資料變動時 +1，頁面據此重新載入
     tx: { open: false, preset: null }, // 全域「新增交易」視窗
+    salaryView: { open: false, groupId: null }, // 全域「薪資明細」唯讀視窗
   }),
 
   getters: {
@@ -49,6 +50,7 @@ export const useBookStore = defineStore('book', {
     },
     async select (id) {
       this.currentId = id
+      this.month = thisMonth()
       LocalStorage.set('bookId', id)
       this.data = null
       await this.refresh()
@@ -65,6 +67,7 @@ export const useBookStore = defineStore('book', {
       }
     },
     openTx (preset = null) { this.tx = { open: true, preset } },
+    viewSalaryGroup (groupId) { this.salaryView = { open: true, groupId } },
     reset () { this.$reset() },
   },
 })

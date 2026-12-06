@@ -44,7 +44,7 @@ async function load(db, id) {
 }
 
 r.get('/', ah(async (req, res) => {
-  const rules = await query('SELECT * FROM rules WHERE book_id = $1 ORDER BY created_at', [req.bookId]);
+  const rules = await query('SELECT * FROM rules WHERE book_id = $1 ORDER BY sort, created_at', [req.bookId]);
   const items = await query('SELECT ri.* FROM rule_items ri JOIN rules r ON r.id = ri.rule_id WHERE r.book_id = $1 ORDER BY position', [req.bookId]);
   res.json(rules.rows.map(rl => ({ ...rl, items: items.rows.filter(i => i.rule_id === rl.id) })));
 }));
@@ -53,12 +53,32 @@ r.post('/', requireRole('owner'), ah(async (req, res) => {
   const b = ruleInput.parse(req.body);
   const rule = await withTx(async db => {
     await validate(db, req.bookId, b);
-    const { rows } = await db.query('INSERT INTO rules (book_id, name, member_id, category_id, account_id) VALUES ($1,$2,$3,$4,$5) RETURNING id',
+    const { rows } = await db.query(
+      `INSERT INTO rules (book_id, name, member_id, category_id, account_id, sort)
+       VALUES ($1,$2,$3,$4,$5,(SELECT COALESCE(MAX(sort),-1)+1 FROM rules WHERE book_id = $1)) RETURNING id`,
       [req.bookId, b.name, b.memberId, b.categoryId, b.accountId]);
     await writeItems(db, rows[0].id, b.items);
     return load(db, rows[0].id);
   });
   res.status(201).json(rule);
+}));
+
+/** 跟相鄰的規則交換順序 */
+r.post('/:id/move', requireRole('owner'), ah(async (req, res) => {
+  const b = z.object({ direction: z.union([z.literal(1), z.literal(-1)]) }).parse(req.body);
+  await withTx(async db => {
+    const cur = await db.query('SELECT id, sort FROM rules WHERE id = $1 AND book_id = $2 FOR UPDATE', [req.params.id, req.bookId]);
+    if (!cur.rowCount) throw notFound('找不到規則');
+    const neighbor = await db.query(
+      `SELECT id, sort FROM rules WHERE book_id = $1 AND sort ${b.direction > 0 ? '>' : '<'} $2
+       ORDER BY sort ${b.direction > 0 ? 'ASC' : 'DESC'} LIMIT 1 FOR UPDATE`,
+      [req.bookId, cur.rows[0].sort]);
+    if (!neighbor.rowCount) return;
+    await db.query('UPDATE rules SET sort = $1 WHERE id = $2', [neighbor.rows[0].sort, cur.rows[0].id]);
+    await db.query('UPDATE rules SET sort = $1 WHERE id = $2', [cur.rows[0].sort, neighbor.rows[0].id]);
+  });
+  const { rows } = await query('SELECT * FROM rules WHERE book_id = $1 ORDER BY sort, created_at', [req.bookId]);
+  res.json(rows);
 }));
 
 r.put('/:id', requireRole('owner'), ah(async (req, res) => {

@@ -87,7 +87,10 @@ const quick = [
 const budgetTotal = computed(() => (sum.value?.budgets || []).reduce((s, b) => s + b.budget, 0))
 const budgetUsed = computed(() => (sum.value?.budgets || []).reduce((s, b) => s + b.used, 0))
 const upcoming = computed(() => book.recurring.filter(r => r.next_date <= addDays(today(), 45)).slice(0, 5))
-function openEdit (t) { if (book.canEdit) book.openTx({ edit: t }) }
+function openEdit (t) {
+  if (t.group_id && (t.type === 'income' || t.is_memo)) { book.viewSalaryGroup(t.group_id); return }
+  if (book.canEdit) book.openTx({ edit: t })
+}
 </script>
 
 <style scoped>

@@ -60,6 +60,7 @@
     </q-footer>
 
     <TxDialog />
+    <SalaryGroupDialog />
 
     <!-- 切換帳本 -->
     <q-dialog v-model="booksOpen">
@@ -91,6 +92,7 @@ import { useBookStore } from 'stores/book'
 import { useAuthStore } from 'stores/auth'
 import { ROLES, ROLE_DESC } from 'src/utils/format'
 import TxDialog from 'components/TxDialog.vue'
+import SalaryGroupDialog from 'components/SalaryGroupDialog.vue'
 
 const $q = useQuasar()
 const route = useRoute()

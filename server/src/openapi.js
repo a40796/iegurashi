@@ -140,7 +140,7 @@ const schemas = {
       is_rest: { type: 'boolean', description: '轉入剩下的全部（一條規則最多一筆）' },
     },
   },
-  Rule: { type: 'object', properties: { id: uuid, name: { type: 'string' }, member_id: uuid, category_id: uuid, account_id: uuid, items: arr('RuleItem') } },
+  Rule: { type: 'object', properties: { id: uuid, name: { type: 'string' }, member_id: uuid, category_id: uuid, account_id: uuid, sort: { type: 'integer' }, items: arr('RuleItem') } },
   RuleInput: {
     type: 'object', required: ['name', 'memberId', 'categoryId', 'accountId', 'items'],
     properties: {
@@ -417,6 +417,13 @@ export const openapi = {
     '/books/{bookId}/rules/{id}': {
       put: op('分配規則', '修改規則（整條取代）', { role: 'owner', params: [bookId, idParam()], req: body(ref('RuleInput')), res: ok(ref('Rule')), codes: [403, 404, 409] }),
       delete: op('分配規則', '刪除規則', { role: 'owner', params: [bookId, idParam()], res: noContent, codes: [403, 404] }),
+    },
+    '/books/{bookId}/rules/{id}/move': {
+      post: op('分配規則', '跟相鄰規則交換順序', {
+        role: 'owner', params: [bookId, idParam()], codes: [403, 404],
+        req: body({ type: 'object', required: ['direction'], properties: { direction: { type: 'integer', enum: [1, -1] } } }),
+        res: ok(arr('Rule')),
+      }),
     },
 
     '/books/{bookId}/recurring': {
