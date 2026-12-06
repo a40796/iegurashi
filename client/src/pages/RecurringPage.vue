@@ -20,7 +20,7 @@
       <div class="col-stack">
         <div class="card">
           <div class="card-head"><h2>收入分配規則</h2><q-btn v-if="book.canManage" flat dense no-caps color="primary" icon="add" label="新增" @click="openRule()" /></div>
-          <p class="sub q-mb-sm">某位成員的某種收入入帳時，自動記下固定支出並轉帳到其他帳戶</p>
+          <p class="sub q-mb-sm">某位成員的某種收入入帳時，自動記下固定支出並轉帳到其他帳戶；如果是薪資，裡面的固定支出項目也會變成「薪資」頁籤的細項範本，記薪水時自動帶出、可自行增減</p>
           <div v-for="rl in book.rules" :key="rl.id" class="row-item clickable q-px-sm" @click="openRule(rl)">
             <div class="m"><b>{{ rl.name }}</b><small>{{ book.mem(rl.member_id).name }}的{{ book.cat(rl.category_id).name }} · 固定支出 {{ rl.items.filter(i => i.kind === 'expense').length }} 項 · 轉帳 {{ rl.items.filter(i => i.kind === 'transfer').length }} 筆</small></div>
             <q-icon name="chevron_right" class="text-muted" />

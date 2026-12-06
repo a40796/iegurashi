@@ -14,10 +14,10 @@ export async function accountsWithBalance(db, bookId) {
          SELECT acc_id, SUM(delta) AS flow FROM (
            SELECT account_id AS acc_id,
                   CASE WHEN type = 'income' THEN amount ELSE -amount END AS delta
-             FROM transactions WHERE book_id = $1
+             FROM transactions WHERE book_id = $1 AND NOT is_memo
            UNION ALL
            SELECT to_account_id, COALESCE(to_amount, amount)
-             FROM transactions WHERE book_id = $1 AND type = 'transfer'
+             FROM transactions WHERE book_id = $1 AND type = 'transfer' AND NOT is_memo
          ) x GROUP BY acc_id
        ) f ON f.acc_id = a.id
        LEFT JOIN (SELECT account_id, SUM(saved) AS reserved FROM goals WHERE book_id = $1 GROUP BY account_id) g
@@ -120,12 +120,63 @@ async function validateDeductions(db, bookId, account, items) {
 
 const INSERT_TX = `INSERT INTO transactions
   (book_id, type, amount, to_amount, category_id, account_id, to_account_id, member_id, date, note,
-   is_fixed, group_id, recurring_id, created_by)
-  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`;
+   is_fixed, group_id, recurring_id, created_by, is_memo)
+  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`;
+
+/**
+ * 薪資淨額模式：細項只能是支出，且本來就沒有實際入帳（例如稅金、保費），
+ * 所以入帳的收入只記扣完細項後的淨額，細項本身標記 is_memo，不計入帳戶餘額，
+ * 但仍是查得到、刪得掉的正常紀錄。main 和細項共用同一個 group_id。
+ */
+async function insertSalaryGroup(db, { bookId, account, category, memberId, date, note, amount, deductionInput, groupId, recurringId, userId }) {
+  const items = normalizeDeductions(deductionInput);
+  if (items.some(it => it.kind !== 'expense')) throw badRequest('薪資淨額模式的細項只能是支出');
+  await validateDeductions(db, bookId, account, items);
+  const total = items.reduce((s, it) => s + it.amount, 0);
+  const mainAmount = round2(amount - total);
+  if (mainAmount < 0) throw badRequest(`細項總額超過薪資總額 ${Math.abs(mainAmount)}`);
+
+  const created = [];
+  const main = await db.query(INSERT_TX, [
+    bookId, 'income', mainAmount, null, category.id, account.id, null, memberId, date,
+    note || category.name, false, groupId, recurringId, userId, false,
+  ]);
+  created.push(main.rows[0]);
+  for (const item of items) {
+    if (!(item.amount > 0)) continue;
+    const r = await db.query(INSERT_TX, [
+      bookId, 'expense', item.amount, null, item.category_id, account.id, null, memberId, date,
+      item.name, true, groupId, recurringId, userId, true,
+    ]);
+    created.push(r.rows[0]);
+  }
+  return created;
+}
+
+/** 整組刪除再重建一筆薪資淨額紀錄（連同細項），保留原本的 group_id */
+export async function replaceSalaryGroup(db, bookId, userId, groupId, input) {
+  const { rows } = await db.query('SELECT * FROM transactions WHERE book_id = $1 AND group_id = $2 FOR UPDATE', [bookId, groupId]);
+  if (!rows.length) throw notFound('找不到紀錄');
+  const main = rows.find(r => !r.is_memo);
+  if (!main || main.type !== 'income' || rows.some(r => r.is_memo && r.type !== 'expense')) {
+    throw badRequest('這筆不是薪資淨額紀錄，不能這樣編輯');
+  }
+  const account = await getAccount(db, bookId, input.accountId, '帳戶');
+  const category = await getCategory(db, bookId, input.categoryId, 'income');
+  const memberId = input.memberId || null;
+  await getMember(db, bookId, memberId);
+  await db.query('DELETE FROM transactions WHERE book_id = $1 AND group_id = $2', [bookId, groupId]);
+  return insertSalaryGroup(db, {
+    bookId, account, category, memberId, date: input.date, note: input.note,
+    amount: input.amount, deductionInput: input.deductions || [], groupId, recurringId: main.recurring_id, userId,
+  });
+}
 
 /**
  * 新增交易。收入且 applyRule=true 時，套用該成員該分類的分配規則，
  * 在同一個資料庫交易內產生固定支出與轉帳。
+ *
+ * netOfDeductions=true（薪資淨額模式）：見 insertSalaryGroup。
  */
 export async function createTransaction(db, bookId, userId, input) {
   const { type, amount, date, note = '', memberId = null, recurringId = null } = input;
@@ -139,13 +190,23 @@ export async function createTransaction(db, bookId, userId, input) {
     if (crossCurrency && !(input.toAmount > 0)) throw badRequest(`不同幣別要填轉入金額（${to.currency}）`);
     const { rows } = await db.query(INSERT_TX, [
       bookId, 'transfer', amount, crossCurrency ? input.toAmount : null, null, account.id, to.id,
-      memberId, date, note, false, null, recurringId, userId,
+      memberId, date, note, false, null, recurringId, userId, false,
     ]);
     return rows;
   }
 
   const category = await getCategory(db, bookId, input.categoryId, type);
   const isFixed = type === 'expense' && (category.is_fixed || !!input.isFixed);
+
+  const netOfDeductions = type === 'income' && !!input.netOfDeductions
+    && Array.isArray(input.deductions) && input.deductions.length;
+
+  if (netOfDeductions) {
+    return insertSalaryGroup(db, {
+      bookId, account, category, memberId, date, note, amount,
+      deductionInput: input.deductions, groupId: randomUUID(), recurringId, userId,
+    });
+  }
 
   let items = null;
   if (type === 'income' && Array.isArray(input.deductions) && input.deductions.length) {
@@ -160,7 +221,7 @@ export async function createTransaction(db, bookId, userId, input) {
   const created = [];
   const main = await db.query(INSERT_TX, [
     bookId, type, amount, null, category.id, account.id, null, memberId, date,
-    note || category.name, isFixed, groupId, recurringId, userId,
+    note || category.name, isFixed, groupId, recurringId, userId, false,
   ]);
   created.push(main.rows[0]);
 
@@ -171,7 +232,7 @@ export async function createTransaction(db, bookId, userId, input) {
       if (item.kind === 'expense') {
         const r = await db.query(INSERT_TX, [
           bookId, 'expense', v, null, item.category_id, account.id, null, memberId, date,
-          item.name, true, groupId, recurringId, userId,
+          item.name, true, groupId, recurringId, userId, false,
         ]);
         created.push(r.rows[0]);
       } else {
@@ -180,7 +241,7 @@ export async function createTransaction(db, bookId, userId, input) {
         if (to.currency !== account.currency) throw badRequest('分配規則不支援轉到不同幣別的帳戶');
         const r = await db.query(INSERT_TX, [
           bookId, 'transfer', v, null, null, account.id, to.id, memberId, date,
-          `轉入${to.name}`, false, groupId, recurringId, userId,
+          `轉入${to.name}`, false, groupId, recurringId, userId, false,
         ]);
         created.push(r.rows[0]);
       }

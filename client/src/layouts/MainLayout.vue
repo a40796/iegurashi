@@ -3,7 +3,8 @@
     <!-- 手機：上方標題列 -->
     <q-header v-if="mobile" class="mobile-header">
       <q-toolbar>
-        <q-btn flat no-caps dense class="text-weight-bold" @click="booksOpen = true">
+        <q-btn v-if="isSubPage" flat round dense icon="arrow_back" aria-label="返回上一頁" @click="goBack" />
+        <q-btn v-else flat no-caps dense class="text-weight-bold" @click="booksOpen = true">
           {{ book.book?.name || '家暮らし' }}<q-icon name="expand_more" size="18px" />
         </q-btn>
         <q-space />
@@ -113,6 +114,12 @@ const nav = [
   { to: 'settings', label: '設定', icon: 'settings' },
 ]
 const activeTab = computed(() => ['overview', 'transactions', 'reports'].includes(route.name) ? route.name : 'more')
+const PRIMARY_TABS = ['overview', 'transactions', 'reports', 'more']
+const isSubPage = computed(() => !PRIMARY_TABS.includes(route.name))
+function goBack () {
+  if (window.history.state?.back) router.back()
+  else router.push({ name: 'more' })
+}
 
 onMounted(async () => {
   if (!book.data && book.currentId) await book.select(book.currentId)

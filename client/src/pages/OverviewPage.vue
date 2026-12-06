@@ -91,6 +91,7 @@ const quick = [
   { type: 'expense', label: '支出', sign: '−', color: 'expense' },
   { type: 'income', label: '收入', sign: '+', color: 'income' },
   { type: 'transfer', label: '轉帳', sign: '轉', color: 'transfer' },
+  { type: 'salary', label: '薪資', sign: '+', color: 'income' },
 ]
 const budgetTotal = computed(() => (sum.value?.budgets || []).reduce((s, b) => s + b.budget, 0))
 const budgetUsed = computed(() => (sum.value?.budgets || []).reduce((s, b) => s + b.used, 0))

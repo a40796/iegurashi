@@ -8,11 +8,11 @@
 
       <q-card-section class="col scroll q-gutter-y-md q-px-lg">
         <q-btn-toggle v-model="f.type" spread no-caps unelevated toggle-color="primary" :disable="isEdit || !!recurring"
-          :options="[{ label: '支出', value: 'expense' }, { label: '收入', value: 'income' }, { label: '轉帳', value: 'transfer' }]"
+          :options="[{ label: '支出', value: 'expense' }, { label: '收入', value: 'income' }, { label: '轉帳', value: 'transfer' }, { label: '薪資', value: 'salary' }]"
           class="type-toggle" @update:model-value="onTypeChange" />
 
         <q-input v-model.number="f.amount" type="number" inputmode="decimal" min="0" step="0.01" outlined autofocus
-          class="amount-input" :label="`金額${cur !== book.base ? `（${cur}）` : ''}`" :error="!!err.amount" :error-message="err.amount">
+          class="amount-input" :label="`${f.type === 'salary' ? '薪資總額' : '金額'}${cur !== book.base ? `（${cur}）` : ''}`" :error="!!err.amount" :error-message="err.amount">
           <template #prepend><span class="text-weight-bold">{{ cur === book.base ? '$' : cur }}</span></template>
         </q-input>
 
@@ -93,6 +93,46 @@
           </div>
         </template>
 
+        <!-- 薪資 -->
+        <template v-if="f.type === 'salary'">
+          <div>
+            <div class="lbl">分類</div>
+            <div class="row q-gutter-sm">
+              <q-chip v-for="c in book.liveCats('income')" :key="c.id" clickable :selected="f.categoryId === c.id"
+                :color="f.categoryId === c.id ? 'positive' : undefined" :text-color="f.categoryId === c.id ? 'white' : undefined"
+                @click="f.categoryId = c.id; applyRuleDefaults()">{{ c.name }}</q-chip>
+            </div>
+          </div>
+          <div class="row q-col-gutter-sm">
+            <q-select class="col-6" v-model="f.accountId" :options="accountOptions" emit-value map-options outlined dense label="存入帳戶" />
+            <q-input class="col-6" v-model="f.date" type="date" outlined dense label="日期" />
+          </div>
+          <div>
+            <div class="lbl">誰的薪資</div>
+            <q-btn-toggle v-model="f.memberId" spread no-caps unelevated toggle-color="primary" :options="memberOptions"
+              @update:model-value="applyRuleDefaults" />
+          </div>
+          <div class="alloc">
+            <div class="text-weight-bold">細項</div>
+            <div class="sub">{{ rule ? `已套用「${rule.name}」範本的細項，可自行增減` : '例如稅金、保費，本來就沒有實際入帳的項目；細項會變成支出紀錄，但不會從帳戶扣錢，最後扣完細項的淨額才是這筆薪資的收入。到「定期收支」頁的收入分配規則可以存成範本，下次自動帶出' }}</div>
+            <div v-for="(it, i) in f.deductions" :key="i" class="alloc-row">
+              <div class="row items-center no-wrap">
+                <b class="col text-caption text-muted">支出</b>
+                <q-btn flat dense round size="sm" icon="close" aria-label="移除這項" @click="f.deductions.splice(i, 1)" />
+              </div>
+              <div class="row q-col-gutter-sm">
+                <q-input class="col-12 col-sm-5" v-model="it.name" dense outlined placeholder="名稱，例如：所得稅" />
+                <q-input class="col-6 col-sm-3" v-model.number="it.amount" type="number" dense outlined placeholder="金額" />
+                <q-select class="col-6 col-sm-4" v-model="it.categoryId" dense outlined emit-value map-options :options="book.liveCats('expense').map(c => ({ label: c.name, value: c.id }))" />
+              </div>
+            </div>
+            <div class="row q-gutter-sm">
+              <q-btn outline dense no-caps icon="add" label="新增細項" @click="addDeduction('expense')" />
+            </div>
+            <div v-if="f.deductions.length" class="text-caption text-weight-bold" :class="salaryNet < 0 ? 'text-negative' : 'text-positive'">{{ salaryAllocText }}</div>
+          </div>
+        </template>
+
         <!-- 轉帳 -->
         <template v-if="f.type === 'transfer'">
           <div class="row q-col-gutter-sm items-center">
@@ -145,7 +185,7 @@ const memberOptions = computed(() => book.liveMembers.map(m => ({ label: m.name,
 const cur = computed(() => book.acc(f.accountId).currency)
 const crossCurrency = computed(() => f.type === 'transfer' && f.toAccountId && book.acc(f.accountId).currency !== book.acc(f.toAccountId).currency)
 
-const rule = computed(() => f.type === 'income' && !isEdit.value ? book.ruleFor(f.memberId, f.categoryId) : null)
+const rule = computed(() => (f.type === 'income' || f.type === 'salary') && !isEdit.value ? book.ruleFor(f.memberId, f.categoryId) : null)
 const expenseSum = computed(() => (f.deductions || []).filter(i => i.kind === 'expense').reduce((s, i) => s + (+i.amount || 0), 0))
 const transferFixedSum = computed(() => (f.deductions || []).filter(i => i.kind === 'transfer' && !i.isRest).reduce((s, i) => s + (+i.amount || 0), 0))
 const hasRest = computed(() => (f.deductions || []).some(i => i.kind === 'transfer' && i.isRest))
@@ -156,9 +196,22 @@ const allocText = computed(() => {
   if (hasRest.value || rest.value === 0) return `扣除後，${fmt(f.amount)} 全部分配完畢`
   return `扣除後剩 ${fmt(rest.value)} 留在${book.acc(f.accountId).name}`
 })
-const saveLabel = computed(() => isEdit.value ? '儲存變更' : ((f.deductions?.length && f.applyRule) ? '儲存並扣除' : '儲存'))
+const salaryNet = computed(() => (+f.amount || 0) - expenseSum.value)
+const salaryAllocText = computed(() => {
+  if (!(+f.amount)) return '輸入薪資總額後自動計算'
+  if (salaryNet.value < 0) return `細項總額超過薪資總額 ${fmt(-salaryNet.value)}，請調低`
+  return `細項共 ${fmt(expenseSum.value)}，這筆薪資淨額為 ${fmt(salaryNet.value)}`
+})
+const saveLabel = computed(() => {
+  if (isEdit.value) return '儲存變更'
+  if (f.type === 'salary') return '儲存薪資'
+  return (f.deductions?.length && f.applyRule) ? '儲存並扣除' : '儲存'
+})
 
-function firstCat (kind) { return book.liveCats(kind)[0]?.id || null }
+function firstCat (kind) {
+  if (kind === 'salary') return book.liveCats('income').find(c => c.name === '薪資')?.id || book.liveCats('income')[0]?.id || null
+  return book.liveCats(kind)[0]?.id || null
+}
 function defaultAccount () {
   const last = LocalStorage.getItem('lastAccount')
   return book.liveAccounts.find(a => a.id === last)?.id || book.liveAccounts[0]?.id || null
@@ -167,14 +220,16 @@ function defaultAccount () {
 function applyRuleDefaults () {
   if (isEdit.value) return
   const r = book.ruleFor(f.memberId, f.categoryId)
-  if (r) {
-    f.accountId = r.account_id
+  if (!r) { f.deductions = []; return }
+  f.accountId = r.account_id
+  if (f.type === 'salary') {
+    // 薪資細項只能是支出，範本裡的轉帳項目不適用，略過
+    f.deductions = r.items.filter(i => i.kind === 'expense').map(i => ({ kind: 'expense', name: i.name, amount: i.amount, categoryId: i.category_id }))
+  } else {
     f.applyRule = true
     f.deductions = r.items.map(i => i.kind === 'expense'
       ? { kind: 'expense', name: i.name, amount: i.amount, categoryId: i.category_id }
       : { kind: 'transfer', toAccountId: i.to_account_id, amount: i.amount, isRest: i.is_rest })
-  } else {
-    f.deductions = []
   }
 }
 
@@ -190,12 +245,12 @@ function onRestToggle (it) {
 function reset (type = 'expense') {
   Object.keys(err).forEach(k => delete err[k])
   Object.assign(f, {
-    type, amount: null, toAmount: null, date: today(), note: '', applyRule: true, deductions: [],
+    type, amount: null, toAmount: null, date: today(), note: '', applyRule: true, deductions: [], groupId: null,
     memberId: book.me?.id, accountId: defaultAccount(),
     categoryId: type === 'transfer' ? null : firstCat(type),
     toAccountId: type === 'transfer' ? book.liveAccounts.find(a => a.id !== defaultAccount())?.id || null : null,
   })
-  if (type === 'income') applyRuleDefaults()
+  if (type === 'income' || type === 'salary') applyRuleDefaults()
 }
 
 function onTypeChange (type) {
@@ -216,6 +271,7 @@ watch(() => book.tx.open, isOpen => {
       amount: t.amount, toAmount: t.to_amount, date: t.date, note: t.note, memberId: t.member_id,
       accountId: t.account_id, toAccountId: t.to_account_id, categoryId: t.category_id,
     })
+    if (t.type === 'income' && t.group_id) loadSalaryGroup(t)
   } else if (p.recurring) {
     const r = p.recurring
     reset(r.type)
@@ -225,6 +281,23 @@ watch(() => book.tx.open, isOpen => {
     reset(p.type || 'expense')
   }
 })
+
+/** 編輯一筆收入時，如果它是薪資淨額模式產生的整組（主筆＋細項），把細項也讀回來給使用者編輯 */
+async function loadSalaryGroup (t) {
+  try {
+    const { data } = await api.get(book.url(`/transactions/group/${t.group_id}`))
+    const main = data.find(r => !r.is_memo)
+    const memos = data.filter(r => r.is_memo)
+    const isSalaryGroup = main && main.type === 'income' && data.every(r => r === main || (r.is_memo && r.type === 'expense'))
+    if (!isSalaryGroup || !memos.length) return
+    f.type = 'salary'
+    f.groupId = t.group_id
+    f.amount = +main.amount + memos.reduce((s, r) => s + +r.amount, 0)
+    f.deductions = memos.map(r => ({ kind: 'expense', name: r.note, amount: +r.amount, categoryId: r.category_id }))
+  } catch {
+    // 查不到細項就維持一般收入編輯
+  }
+}
 
 function validate () {
   Object.keys(err).forEach(k => delete err[k])
@@ -239,27 +312,42 @@ function validate () {
     }
     if (!err.amount && rest.value < 0) err.amount = '扣除金額超過入帳金額'
   }
+  if (f.type === 'salary' && f.deductions?.length) {
+    for (const it of f.deductions) {
+      if (!it.name?.trim() || !(+it.amount > 0) || !it.categoryId) { err.amount = '細項請填完整（名稱、金額、分類）'; break }
+    }
+    if (!err.amount && salaryNet.value < 0) err.amount = '細項總額超過薪資總額'
+  }
   return !Object.keys(err).length
 }
 
 async function save (again) {
   if (!validate()) return
   saving.value = true
+  const isSalary = f.type === 'salary'
   const body = {
-    type: f.type, amount: +f.amount, date: f.date, note: f.note, accountId: f.accountId, memberId: f.memberId || null,
+    type: isSalary ? 'income' : f.type, amount: +f.amount, date: f.date, note: f.note, accountId: f.accountId, memberId: f.memberId || null,
     categoryId: f.type === 'transfer' ? null : f.categoryId,
     toAccountId: f.type === 'transfer' ? f.toAccountId : null,
     toAmount: crossCurrency.value ? +f.toAmount : null,
+    netOfDeductions: isSalary,
   }
   // 扣除項目直接由這個視窗決定（不論是不是套用規則帶出來的），蓋掉伺服器自己找規則的行為
-  const deductions = (f.type === 'income' && f.applyRule && f.deductions?.length)
-    ? f.deductions.map(it => it.kind === 'expense'
-        ? { kind: 'expense', name: it.name, amount: +it.amount, categoryId: it.categoryId }
-        : { kind: 'transfer', toAccountId: it.toAccountId, isRest: !!it.isRest, ...(it.isRest ? {} : { amount: +it.amount }) })
-    : undefined
+  const deductions = isSalary
+    ? (f.deductions?.length ? f.deductions.map(it => ({ kind: 'expense', name: it.name, amount: +it.amount, categoryId: it.categoryId })) : undefined)
+    : (f.type === 'income' && f.applyRule && f.deductions?.length)
+      ? f.deductions.map(it => it.kind === 'expense'
+          ? { kind: 'expense', name: it.name, amount: +it.amount, categoryId: it.categoryId }
+          : { kind: 'transfer', toAccountId: it.toAccountId, isRest: !!it.isRest, ...(it.isRest ? {} : { amount: +it.amount }) })
+      : undefined
   try {
     let msg
-    if (isEdit.value) {
+    if (isEdit.value && isSalary) {
+      const { data } = await api.put(book.url(`/transactions/group/${f.groupId}/salary`), {
+        amount: body.amount, categoryId: body.categoryId, accountId: body.accountId, memberId: body.memberId, date: body.date, note: body.note, deductions,
+      })
+      msg = `已更新薪資，淨額 ${fmt(data[0].amount)}，共 ${data.length - 1} 筆細項支出`
+    } else if (isEdit.value) {
       await api.patch(book.url(`/transactions/${editing.value.id}`), body)
       msg = '已儲存變更'
     } else if (recurring.value) {
@@ -270,7 +358,9 @@ async function save (again) {
       msg = `已記入 ${data.created.length} 筆紀錄`
     } else {
       const { data } = await api.post(book.url('/transactions'), { ...body, applyRule: false, deductions })
-      msg = data.length > 1 ? `已記入收入，並扣除產生 ${data.length - 1} 筆紀錄` : `已新增${TX_TYPES[f.type]} ${fmt(f.amount)}`
+      msg = isSalary
+        ? (data.length > 1 ? `已記入薪資淨額 ${fmt(data[0].amount)}，產生 ${data.length - 1} 筆細項支出` : `已新增薪資 ${fmt(data[0].amount)}`)
+        : data.length > 1 ? `已記入收入，並扣除產生 ${data.length - 1} 筆紀錄` : `已新增${TX_TYPES[f.type]} ${fmt(f.amount)}`
     }
     LocalStorage.set('lastAccount', f.accountId)
     $q.notify({ type: 'positive', message: msg })

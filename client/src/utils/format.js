@@ -40,7 +40,7 @@ export const ROLE_DESC = {
   editor: '可以記帳、編輯交易、存入目標，不能改設定',
   viewer: '只能查看，不能新增或修改',
 }
-export const TX_TYPES = { expense: '支出', income: '收入', transfer: '轉帳' }
+export const TX_TYPES = { expense: '支出', income: '收入', transfer: '轉帳', salary: '薪資' }
 
 /** 伺服器回傳的 /uploads/... 路徑轉成完整網址；手機 App／桌面版用 API_URL，Web 用相對路徑即可 */
 export const assetUrl = p => (p ? `${process.env.API_URL || ''}${p}` : null)

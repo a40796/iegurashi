@@ -4,7 +4,7 @@ import { query, withTx } from '../db.js';
 import { ah, badRequest, notFound } from '../errors.js';
 import { requireRole } from '../bookAccess.js';
 import { uuid, money, date, month, deductionItem } from '../validate.js';
-import { createTransaction } from '../services/ledger.js';
+import { createTransaction, replaceSalaryGroup } from '../services/ledger.js';
 
 const r = Router({ mergeParams: true });
 
@@ -22,7 +22,33 @@ const txInput = z.object({
   applyRule: z.boolean().default(true),
   allocations: z.record(z.string(), z.coerce.number().min(0)).optional(),
   deductions: z.array(deductionItem).max(50).optional(),
+  netOfDeductions: z.boolean().default(false),
 });
+
+const salaryGroupInput = z.object({
+  amount: money,
+  categoryId: uuid,
+  accountId: uuid,
+  memberId: uuid.optional().nullable(),
+  date,
+  note: z.string().max(200).default(''),
+  deductions: z.array(deductionItem).max(50).default([]),
+});
+
+/** 薪資淨額紀錄整組（主筆＋細項）：查詢用來顯示明細、編輯用來重建 */
+r.get('/group/:groupId', ah(async (req, res) => {
+  const { rows } = await query(
+    'SELECT * FROM transactions WHERE book_id = $1 AND group_id = $2 ORDER BY is_memo, created_at',
+    [req.bookId, req.params.groupId]);
+  if (!rows.length) throw notFound('找不到紀錄');
+  res.json(rows);
+}));
+
+r.put('/group/:groupId/salary', requireRole('editor'), ah(async (req, res) => {
+  const input = salaryGroupInput.parse(req.body);
+  const updated = await withTx(db => replaceSalaryGroup(db, req.bookId, req.userId, req.params.groupId, input));
+  res.json(updated);
+}));
 
 /** 查詢：?month=YYYY-MM 或 ?from=&to=，可再加 type / accountId / memberId / categoryId / q */
 r.get('/', ah(async (req, res) => {
