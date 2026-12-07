@@ -5,7 +5,7 @@ import express from 'express';
 import { createApp } from '../src/app.js';
 import { pool } from '../src/db.js';
 import { resetGemmaToken, extractJson } from '../src/services/gemma.js';
-import { normalizeDate, looksLikeQuestion } from '../src/services/aiLedger.js';
+import { normalizeDate, looksLikeQuestion, splitEntries } from '../src/services/aiLedger.js';
 
 let server, fake, base;
 const seen = []; // 假 AI 收到的請求
@@ -30,7 +30,12 @@ before(async () => {
       return res.json({ reply: '```json\n{"type":"expense","amount":"NT$356","date":"115/12/05","store":"全聯福利中心","items":[{"name":"鮮乳","qty":1,"price":96},{"name":"雞蛋","qty":1,"price":260}],"category":"餐飲","account":null,"member":null,"note":""}\n```' });
     }
     if (sys.includes('記帳助手')) {
-      if (lastUser.includes('全聯')) return res.json({ reply: '{"type":"expense","amount":856,"date":"2026-12-06","category":"居家","account":"現金","member":"小華","store":"全聯","items":[],"note":"買菜"}' });
+      // 模擬真實 gemma4 的毛病：多筆只回第一筆、店家留空（店家寫在備註裡）
+      if (lastUser.startsWith('昨天全聯買菜 486、午餐 150')) return res.json({ reply: '{"entries":[{"type":"expense","amount":486,"date":"2026-12-06","category":"餐飲","store":null,"note":"全聯買菜"}]}' });
+      if (lastUser === '昨天全聯買菜 486') return res.json({ reply: '{"entries":[{"type":"expense","amount":486,"date":"2026-12-06","category":"餐飲","store":null,"note":"全聯買菜"}]}' });
+      if (lastUser === '昨天 午餐 150') return res.json({ reply: '{"type":"expense","amount":150,"date":"2026-12-06","category":"餐飲","note":"午餐"}' });
+      if (lastUser.includes('早餐')) return res.json({ reply: '{"entries":[{"type":"expense","amount":60,"date":"2026-12-07","category":"餐飲","store":"7-11","note":"7-11早餐"},{"type":"expense","amount":35,"date":"2026-12-07","category":"交通","store":null,"note":"捷運"}]}' });
+      if (lastUser.includes('全聯')) return res.json({ reply: '{"entries":[{"type":"expense","amount":856,"date":"2026-12-06","category":"居家","account":"現金","member":"小華","store":"全聯","items":[],"note":"買菜"}]}' });
       return res.json({ reply: '{"type":"expense","amount":120,"date":"2026-12-07","category":"餐費","account":null,"member":null,"store":null,"items":[],"note":"午餐"}' });
     }
     if (sys.includes('帳本助理')) {
@@ -73,6 +78,9 @@ test('工具函式：日期、JSON 擷取、問句判斷', () => {
   assert.equal(looksLikeQuestion('昨天全聯買菜 856'), false);
   assert.equal(looksLikeQuestion('這個月餐費花多少'), true);
   assert.equal(looksLikeQuestion('哪類最花錢'), true);
+  assert.deepEqual(splitEntries('昨天全聯買菜 486、午餐 150'), ['昨天全聯買菜 486', '昨天 午餐 150']);
+  assert.deepEqual(splitEntries('午餐 120 元'), ['午餐 120 元']);
+  assert.deepEqual(splitEntries('早餐 60 還有 捷運 35'), ['早餐 60', '捷運 35']);
 });
 
 test('AI 記帳：一句話記帳、帳本問答、收據辨識、權限', async () => {
@@ -89,11 +97,13 @@ test('AI 記帳：一句話記帳、帳本問答、收據辨識、權限', async
   // 1. 聊天記帳：模型給了不存在的分類「餐費」，要對應到最接近的「餐飲」
   let r = await call('POST', `${B}/ai/parse`, T, { text: '午餐 120 元' });
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(r.body.amount, 120);
-  assert.equal(r.body.categoryId, cat('餐飲'));
-  assert.equal(r.body.memberId, boot.me.id);
-  assert.equal(r.body.note, '午餐');
-  assert.equal(r.body.accountId, null);
+  assert.equal(r.body.drafts.length, 1);
+  const p = r.body.drafts[0];
+  assert.equal(p.amount, 120);
+  assert.equal(p.categoryId, cat('餐飲'));
+  assert.equal(p.memberId, boot.me.id);
+  assert.equal(p.note, '午餐');
+  assert.equal(p.accountId, null);
   assert.equal(seen.at(-1).web_search, false, '記帳不應該上網搜尋');
   assert.ok(!JSON.stringify(seen.at(-1)).includes('secret123'), '帳密不能送進對話內容');
 
@@ -101,8 +111,25 @@ test('AI 記帳：一句話記帳、帳本問答、收據辨識、權限', async
   assert.equal((await call('GET', `${B}/transactions?month=2026-12`, T)).body.length, 0);
 
   // 聊天框自動判斷為記帳，帳戶、成員、店家都對應到
+  // 一句多筆：模型只回一筆時，逐段重問，日期詞套用到後面；店家從備註補回來
+  r = await call('POST', `${B}/ai/parse`, T, { text: '昨天全聯買菜 486、午餐 150' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.drafts.map(x => [x.amount, x.date, x.store, x.note]), [
+    [486, '2026-12-06', '全聯', '全聯 買菜'],
+    [150, '2026-12-06', null, '午餐'],
+  ]);
+  // 模型自己就回多筆時直接用
+  r = await call('POST', `${B}/ai/message`, T, { text: '7-11 早餐 60、捷運 35' });
+  assert.equal(r.body.kind, 'drafts');
+  assert.deepEqual(r.body.drafts.map(x => [x.amount, x.store, x.note, x.categoryId]), [
+    [60, '7-11', '7-11 早餐', cat('餐飲')],
+    [35, null, '捷運', cat('交通')],
+  ]);
+
   r = await call('POST', `${B}/ai/message`, T, { text: '昨天全聯買菜 856 用現金 小華付的' });
-  assert.equal(r.body.kind, 'draft');
+  assert.equal(r.body.kind, 'drafts');
+  assert.equal(r.body.drafts.length, 1);
+  r.body.draft = r.body.drafts[0];
   assert.equal(r.body.draft.amount, 856);
   assert.equal(r.body.draft.accountId, acc('現金'));
   assert.equal(r.body.draft.memberId, boot.members.find(m => m.name === '小華').id);

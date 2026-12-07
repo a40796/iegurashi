@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ah, badRequest } from '../errors.js';
 import { requireRole } from '../bookAccess.js';
 import { aiEnabled } from '../services/gemma.js';
-import { parseEntry, askLedger, readReceipt, looksLikeQuestion } from '../services/aiLedger.js';
+import { parseEntries, askLedger, readReceipt, looksLikeQuestion } from '../services/aiLedger.js';
 
 const r = Router({ mergeParams: true });
 
@@ -21,10 +21,10 @@ const history = z.array(z.object({ role: z.enum(['user', 'assistant']), content:
 
 r.get('/status', (_req, res) => res.json({ enabled: aiEnabled() }));
 
-/** 一句話記帳：回傳草稿，不存檔；使用者確認後用 POST /transactions 存 */
+/** 一句話記帳（可以一次多筆）：回傳草稿，不存檔；使用者確認後用 POST /transactions 存 */
 r.post('/parse', requireRole('editor'), ah(async (req, res) => {
   const body = z.object({ text }).parse(req.body);
-  res.json(await parseEntry({ bookId: req.bookId, memberId: req.member.id, text: body.text }));
+  res.json({ drafts: await parseEntries({ bookId: req.bookId, memberId: req.member.id, text: body.text }) });
 }));
 
 /** 問帳本問題：模型透過工具查詢這本帳本後回答 */
@@ -39,8 +39,8 @@ r.post('/message', ah(async (req, res) => {
   const canEdit = req.member.role !== 'viewer';
   if (!looksLikeQuestion(body.text) && canEdit) {
     try {
-      const draft = await parseEntry({ bookId: req.bookId, memberId: req.member.id, text: body.text });
-      return res.json({ kind: 'draft', draft });
+      const drafts = await parseEntries({ bookId: req.bookId, memberId: req.member.id, text: body.text });
+      return res.json({ kind: 'drafts', drafts });
     } catch (e) {
       if (e.status !== 400) throw e; // 解析不出金額時當成問題處理
     }

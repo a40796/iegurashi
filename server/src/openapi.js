@@ -543,11 +543,11 @@ export const openapi = {
       get: op('AI 記帳', 'AI 功能是否已設定', { role: 'member', params: [bookId], res: ok({ type: 'object', properties: { enabled: { type: 'boolean' } } }), codes: [404] }),
     },
     '/books/{bookId}/ai/parse': {
-      post: op('AI 記帳', '一句話整理成記帳草稿', {
+      post: op('AI 記帳', '一句話整理成記帳草稿（可多筆）', {
         role: 'editor', params: [bookId], codes: [403, 404, 502, 503],
-        description: '例如「午餐 120 元」「昨天全聯買菜 856」。只回傳草稿，不會存檔。',
-        req: body({ type: 'object', required: ['text'], properties: { text: { type: 'string', example: '午餐 120 元' } } }),
-        res: ok(ref('AiDraft')),
+        description: '例如「午餐 120 元」「昨天全聯買菜 486、午餐 150」。一句話有幾個金額就回傳幾筆草稿，不會存檔。',
+        req: body({ type: 'object', required: ['text'], properties: { text: { type: 'string', example: '昨天全聯買菜 486、午餐 150' } } }),
+        res: ok({ type: 'object', properties: { drafts: arr('AiDraft') } }),
       }),
     },
     '/books/{bookId}/ai/ask': {
@@ -561,9 +561,9 @@ export const openapi = {
     '/books/{bookId}/ai/message': {
       post: op('AI 記帳', '聊天框（自動判斷記帳或提問）', {
         role: 'member', params: [bookId], codes: [404, 502, 503],
-        description: '看起來像記帳（有金額、不是問句）時回傳 `kind: draft`，否則回傳 `kind: answer`。檢視者一律當成提問。',
+        description: '看起來像記帳（有金額、不是問句）時回傳 `kind: drafts`（一到多筆），否則回傳 `kind: answer`。檢視者一律當成提問。',
         req: body({ type: 'object', required: ['text'], properties: { text: { type: 'string' }, history: { type: 'array', items: { type: 'object' } } } }),
-        res: ok({ type: 'object', properties: { kind: { type: 'string', enum: ['draft', 'answer'] }, draft: ref('AiDraft'), answer: { type: 'string' }, calls: { type: 'array', items: { type: 'object' } } } }),
+        res: ok({ type: 'object', properties: { kind: { type: 'string', enum: ['drafts', 'answer'] }, drafts: arr('AiDraft'), answer: { type: 'string' }, calls: { type: 'array', items: { type: 'object' } } } }),
       }),
     },
     '/books/{bookId}/ai/receipt': {

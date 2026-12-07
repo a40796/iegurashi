@@ -23,7 +23,7 @@
 
         <!-- 記帳草稿 -->
         <div v-else-if="m.draft" class="bubble draft">
-          <div class="text-caption text-muted q-mb-xs">{{ m.fromReceipt ? '從收據辨識出來的內容，確認一下：' : '幫你整理好了，確認一下：' }}</div>
+          <div class="text-caption text-muted q-mb-xs">{{ m.fromReceipt ? '從收據辨識出來的內容，確認一下：' : m.multi ? '這是其中一筆，確認一下：' : '幫你整理好了，確認一下：' }}</div>
           <div class="row items-center no-wrap q-gutter-sm">
             <CatIcon :icon="book.cat(m.draft.categoryId).icon" :color="book.cat(m.draft.categoryId).color" :size="36" />
             <div class="col">
@@ -42,6 +42,13 @@
             <q-btn outline size="sm" no-caps color="primary" icon="edit" label="修改" @click="editDraft(m)" />
             <q-btn flat size="sm" no-caps label="取消" @click="m.state = 'cancelled'" />
           </div>
+        </div>
+
+        <!-- 多筆一起存 -->
+        <div v-else-if="m.batch" class="bubble">
+          <q-btn v-if="batchPending(m).length" unelevated size="sm" no-caps color="primary" icon="done_all"
+            :label="`全部儲存（${batchPending(m).length} 筆）`" :loading="m.saving" @click="saveBatch(m)" />
+          <span v-else class="text-caption text-muted">這幾筆都處理好了</span>
         </div>
 
         <!-- 回答 -->
@@ -86,7 +93,7 @@ const fileEl = ref(null)
 let seq = 0
 
 const suggestions = book.canEdit
-  ? ['午餐 120 元', '昨天全聯買菜 856', '這個月餐費花多少', '這個月哪類最花錢']
+  ? ['午餐 120 元', '昨天全聯買菜 486、午餐 150', '這個月餐費花多少', '這個月哪類最花錢']
   : ['這個月餐費花多少', '這個月哪類最花錢', '最近 5 筆最大的支出']
 
 onMounted(async () => {
@@ -115,7 +122,11 @@ async function send (text) {
   busyText.value = '思考中…'
   try {
     const { data } = await api.post(book.url('/ai/message'), { text: t, history: hist }, { timeout: AI_TIMEOUT })
-    if (data.kind === 'draft') push({ role: 'assistant', draft: data.draft, state: 'pending' })
+    if (data.kind === 'drafts') {
+      const multi = data.drafts.length > 1
+      const added = data.drafts.map(d => push({ role: 'assistant', draft: d, state: 'pending', multi }))
+      if (multi) push({ role: 'assistant', batch: added.map(m => m.id) })
+    }
     else push({ role: 'assistant', text: data.answer, calls: data.calls })
   } catch (e) {
     push({ role: 'assistant', text: errorText(e), error: true })
@@ -170,7 +181,7 @@ function defaultAccount () {
     || book.liveAccounts[0]?.id || null
 }
 
-async function saveDraft (m) {
+async function saveDraft (m, quiet = false) {
   const d = m.draft
   m.saving = true
   try {
@@ -181,13 +192,26 @@ async function saveDraft (m) {
     })
     LocalStorage.set('lastAccount', accountId)
     m.state = 'saved'
-    $q.notify({ type: 'positive', message: `已記入 ${fmt(d.amount)}` })
-    await book.refresh()
+    if (!quiet) {
+      $q.notify({ type: 'positive', message: `已記入 ${fmt(d.amount)}` })
+      await book.refresh()
+    }
   } catch (e) {
     $q.notify({ type: 'negative', message: errorText(e) })
   } finally {
     m.saving = false
   }
+}
+
+const batchPending = b => msgs.value.filter(m => b.batch.includes(m.id) && m.state === 'pending')
+async function saveBatch (b) {
+  b.saving = true
+  for (const m of batchPending(b)) {
+    await saveDraft(m, true)
+    if (m.state !== 'saved') break
+  }
+  b.saving = false
+  await book.refresh()
 }
 
 /** 用一般的新增交易視窗開啟草稿，讓使用者改完再存 */
