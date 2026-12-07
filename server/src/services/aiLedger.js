@@ -13,6 +13,7 @@ export function todayIn(tz = TZ, now = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 }
 const weekdayOf = d => '週' + WEEK[new Date(d + 'T00:00:00Z').getUTCDay()];
+const addDays = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 const monthEnd = m => { const [y, mm] = m.split('-').map(Number); return `${m}-${String(new Date(Date.UTC(y, mm, 0)).getUTCDate()).padStart(2, '0')}`; };
 
 /** 日期正規化：接受 YYYY-MM-DD、YYYY/M/D、民國年（115/12/7），無效時回傳 null */
@@ -57,6 +58,14 @@ function matchByName(list, name, { fuzzy = false } = {}) {
   return best;
 }
 
+// 模型沒填店家時，從原文找常見店家
+const STORES = ['全聯', '家樂福', '好市多', 'Costco', '大潤發', '美廉社', '7-11', '7-ELEVEN', '統一超商', '全家', '萊爾富', 'OK超商', '屈臣氏', '康是美', '寶雅', '星巴克', '路易莎', '85度C', '麥當勞', '肯德基', '摩斯', '拿坡里', 'IKEA', '宜家', '無印良品', '大創', 'UNIQLO', '優衣庫', '蝦皮', 'momo', 'PChome', 'Uber Eats', 'foodpanda', '台灣大車隊', '中油', '台塑'];
+function findStore(...texts) {
+  const t = texts.filter(Boolean).join(' ');
+  const hit = STORES.find(x => t.toLowerCase().includes(x.toLowerCase()));
+  return hit || '';
+}
+
 // 模型挑不到分類時，用常見關鍵字對應到預設分類名稱
 const CATEGORY_HINTS = [
   [/餐|飯|麵|食|飲|咖啡|奶茶|便當|早午|宵夜|菜|超市|全聯|超商|7-?11|全家/, '餐飲'],
@@ -79,8 +88,9 @@ export function toDraft(raw, ctx, { memberId, today, fallbackText = '' }) {
   let amount = toAmount(raw?.amount ?? raw?.total);
   if (!amount) {
     // 模型沒抓到金額時，從原文找數字
-    const m = String(fallbackText).match(/(\d[\d,]*(?:\.\d+)?)/);
-    amount = m ? toAmount(m[1].replace(/,/g, '')) : null;
+    // 取最後一個數字，避免抓到「12/6」這類日期
+    const nums = String(fallbackText).match(/\d[\d,]*(?:\.\d+)?/g);
+    amount = nums ? toAmount(nums[nums.length - 1].replace(/,/g, '')) : null;
   }
   const cats = ctx.categories.filter(c => c.kind === type);
   const category = matchByName(cats, raw?.category, { fuzzy: true })
@@ -89,14 +99,15 @@ export function toDraft(raw, ctx, { memberId, today, fallbackText = '' }) {
     || cats[0] || null;
   const account = matchByName(ctx.accounts, raw?.account);
   const member = matchByName(ctx.members, raw?.member) || ctx.members.find(m => m.id === memberId) || null;
-  const store = typeof raw?.store === 'string' ? raw.store.trim().slice(0, 40) : '';
+  const store = (typeof raw?.store === 'string' && raw.store.trim() && raw.store.trim() !== 'null'
+    ? raw.store.trim() : findStore(raw?.note, fallbackText)).slice(0, 40);
   const items = Array.isArray(raw?.items)
     ? raw.items.slice(0, 30).map(it => {
         if (typeof it === 'string') return { name: it.trim().slice(0, 40) };
         return { name: String(it?.name ?? '').trim().slice(0, 40), qty: toAmount(it?.qty) || undefined, price: toAmount(it?.price) || undefined };
       }).filter(it => it.name)
     : [];
-  const baseNote = typeof raw?.note === 'string' ? raw.note.trim() : '';
+  const baseNote = typeof raw?.note === 'string' ? (store ? raw.note.replace(store, '') : raw.note).trim() : '';
   const itemText = items.map(i => i.name).join('、');
   const note = [store, baseNote && baseNote !== store ? baseNote : '', !baseNote && itemText ? itemText : '']
     .filter(Boolean).join(' ').slice(0, 200);
@@ -138,20 +149,57 @@ const DRAFT_SCHEMA = {
 };
 
 // ---------- 1. 聊天記帳 ----------
-export async function parseEntry({ bookId, memberId, text, today = todayIn() }) {
-  const ctx = await bookContext(bookId);
-  const system = [
-    '你是家庭記帳 App 的記帳助手。把使用者的一句話轉成一筆記帳資料，只輸出 JSON，不要其他文字。',
-    `今天是 ${today}（${weekdayOf(today)}）。「昨天」「前天」「上週五」等請換算成 YYYY-MM-DD。沒提到日期就用今天。`,
+const ENTRIES_SCHEMA = {
+  type: 'object',
+  properties: { entries: { type: 'array', minItems: 1, items: DRAFT_SCHEMA } },
+  required: ['entries'],
+};
+
+const DATE_WORD_RE = /^(今天|昨天|昨日|前天|大前天|上週[一二三四五六日天]|這週[一二三四五六日天]|週[一二三四五六日天]|\d{1,2}\/\d{1,2}|\d{1,2}月\d{1,2}[日號])/;
+
+/** 依「、，；換行」切成多段，只保留有數字的段落；第一段開頭的日期詞（例如「昨天」）套用到沒寫日期的後面幾段 */
+export function splitEntries(text) {
+  const parts = String(text).split(/[、，,；;\n]+|\s+(?:還有|然後|跟|和)\s*/).map(x => x.trim()).filter(x => /\d/.test(x));
+  if (parts.length < 2) return [String(text).trim()];
+  const lead = parts[0].match(DATE_WORD_RE)?.[0];
+  return parts.map((p, i) => (i > 0 && lead && !DATE_WORD_RE.test(p) ? `${lead} ${p}` : p));
+}
+
+function parsePrompt(ctx, today) {
+  return [
+    '你是家庭記帳 App 的記帳助手。把使用者的話轉成記帳資料，只輸出 JSON，不要其他文字。',
+    '一句話裡可能有好幾筆（用頓號、逗號、空白或「還有」隔開），每個金額都是獨立的一筆，全部放進 entries 陣列，不要漏掉。',
+    `今天是 ${today}（${weekdayOf(today)}）。「昨天」「前天」「上週五」等請換算成 YYYY-MM-DD。開頭的日期適用到後面沒寫日期的每一筆。沒提到日期就用今天。`,
     ctxLines(ctx),
-    'JSON 欄位：type（expense 支出 / income 收入）、amount（數字，不含幣別）、date（YYYY-MM-DD）、category（必須從上面同類型的分類名稱挑一個最接近的）、account（使用者有提到才填，否則 null）、member（有提到是誰付的才填，否則 null）、store（店家，沒有就 null）、items（品項陣列，每項 {name, qty, price}，沒有就 []）、note（簡短備註，例如「午餐」）。',
-    '例：「午餐 120 元」→ {"type":"expense","amount":120,"date":"' + today + '","category":"餐飲","account":null,"member":null,"store":null,"items":[],"note":"午餐"}',
+    '每筆的欄位：type（expense 支出 / income 收入）、amount（數字，不含幣別）、date（YYYY-MM-DD）、category（必須從上面同類型的分類名稱挑一個最接近的）、account（有提到才填，否則 null）、member（有提到是誰付的才填，否則 null）、store（店家或品牌，例如全聯、7-11、星巴克、momo；句子裡有就一定要填，沒有才 null）、items（品項陣列，每項 {name, qty, price}，沒有就 []）、note（做了什麼，不含店家，例如「買菜」「午餐」）。',
+    `例：「昨天全聯買菜 486、午餐 150」→ {"entries":[{"type":"expense","amount":486,"date":"${addDays(today, -1)}","category":"餐飲","account":null,"member":null,"store":"全聯","items":[],"note":"買菜"},{"type":"expense","amount":150,"date":"${addDays(today, -1)}","category":"餐飲","account":null,"member":null,"store":null,"items":[],"note":"午餐"}]}`,
   ].join('\n');
-  const reply = await gemmaChat({ system, messages: [{ role: 'user', content: text }], format: DRAFT_SCHEMA });
-  const raw = extractJson(reply) || {};
-  const draft = toDraft(raw, ctx, { memberId, today, fallbackText: text });
-  if (!draft.amount) throw badRequest('看不出這筆的金額，請再說一次，例如「午餐 120 元」');
-  return draft;
+}
+
+async function callParse(ctx, today, text) {
+  const reply = await gemmaChat({ system: parsePrompt(ctx, today), messages: [{ role: 'user', content: text }], format: ENTRIES_SCHEMA });
+  const j = extractJson(reply) || {};
+  // 容忍模型直接回單筆物件或陣列
+  const list = Array.isArray(j.entries) ? j.entries : Array.isArray(j) ? j : (j.amount != null ? [j] : []);
+  return list.filter(x => x && typeof x === 'object').slice(0, 20);
+}
+
+/** 一句話記帳：回傳一到多筆草稿（不存檔） */
+export async function parseEntries({ bookId, memberId, text, today = todayIn() }) {
+  const ctx = await bookContext(bookId);
+  const segments = splitEntries(text);
+  let raws = await callParse(ctx, today, text);
+  let texts = raws.map((_, i) => (raws.length === segments.length ? segments[i] : ''));
+  // 模型漏掉幾筆時，改成一段一段問，確保每個金額都有一筆
+  if (segments.length > 1 && raws.length < segments.length) {
+    const per = await Promise.all(segments.map(seg => callParse(ctx, today, seg).then(r => r[0] || {})));
+    raws = per;
+    texts = segments;
+  }
+  const drafts = raws.map((raw, i) => toDraft(raw, ctx, { memberId, today, fallbackText: texts[i] || (raws.length === 1 ? text : '') }))
+    .filter(d => d.amount);
+  if (!drafts.length) throw badRequest('看不出這筆的金額，請再說一次，例如「午餐 120 元」');
+  return drafts;
 }
 
 // ---------- 2. 帳本問答（工具呼叫） ----------
