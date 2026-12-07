@@ -9,6 +9,7 @@
         </q-btn>
         <q-space />
         <span class="text-caption text-muted">{{ $route.meta.title }}</span>
+        <q-btn v-if="$route.name !== 'ai'" flat round dense color="primary" icon="auto_awesome" aria-label="AI 記帳" :to="{ name: 'ai' }" />
       </q-toolbar>
     </q-header>
 
@@ -105,6 +106,7 @@ const mobile = computed(() => $q.screen.lt.md)
 const nav = [
   { to: 'overview', label: '總覽', icon: 'home' },
   { to: 'transactions', label: '明細', icon: 'list' },
+  { to: 'ai', label: 'AI 記帳', icon: 'auto_awesome' },
   { to: 'budget', label: '預算', icon: 'pie_chart' },
   { to: 'reports', label: '報表', icon: 'bar_chart' },
   { to: 'accounts', label: '帳戶', icon: 'account_balance_wallet' },

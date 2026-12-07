@@ -40,6 +40,23 @@ const txType = { type: 'string', enum: ['expense', 'income', 'transfer'] };
 const currency = { type: 'string', pattern: '^[A-Z]{3}$', example: 'TWD' };
 
 const schemas = {
+  AiDraft: {
+    type: 'object', description: 'AI 整理出來的記帳草稿，尚未存檔；確認後用 POST /books/{bookId}/transactions 存',
+    properties: {
+      type: { type: 'string', enum: ['expense', 'income'] }, amount: money, date,
+      categoryId: { ...uuid, nullable: true }, categoryName: { type: 'string', nullable: true },
+      accountId: { ...uuid, nullable: true, description: '使用者沒提到時為 null，前端用預設帳戶' },
+      memberId: { ...uuid, nullable: true }, note: { type: 'string', example: '午餐' },
+      store: { type: 'string', nullable: true }, items: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, qty: { type: 'number' }, price: { type: 'number' } } } },
+    },
+  },
+  AiAnswer: {
+    type: 'object',
+    properties: {
+      answer: { type: 'string', example: '這個月餐飲花了 8,450 元，共 32 筆。' },
+      calls: { type: 'array', description: '模型呼叫過的查詢工具與結果', items: { type: 'object', properties: { tool: { type: 'string' }, args: { type: 'object' }, result: { type: 'object' } } } },
+    },
+  },
   Error: { type: 'object', properties: { error: { type: 'string', example: '資料格式不正確' }, details: {} } },
   AuthResult: { type: 'object', properties: { token: { type: 'string' }, user: ref('User') } },
   User: { type: 'object', properties: { id: uuid, email: { type: 'string' }, name: { type: 'string' } } },
@@ -279,6 +296,7 @@ export const openapi = {
     { name: '分配規則', description: '收入入帳時自動產生固定支出與轉帳' },
     { name: '定期收支' },
     { name: '報表' },
+    { name: 'AI 記帳', description: '用自架的 Gemma 模型：一句話記帳、問帳本問題、收據辨識。需在伺服器設定 GEMMA_API_URL / GEMMA_USERNAME / GEMMA_PASSWORD' },
   ],
   components: {
     securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: '貼上登入取得的 token（不用加 Bearer）' } },
@@ -289,6 +307,8 @@ export const openapi = {
       E403: errResp('權限不足', '只有管理者可以修改這項設定，你目前是記帳者'),
       E404: errResp('找不到資料，或不是這本帳本的成員', '找不到帳本，或你不是這本帳本的成員'),
       E409: errResp('資料仍被使用，或名稱重複', '這筆資料還有其他紀錄在使用，不能刪除。可以改用「封存」'),
+      E502: errResp('AI 服務回傳錯誤或連不到', '連不到 AI 服務，請確認 Gemma API 有在執行'),
+      E503: errResp('AI 功能尚未設定', 'AI 功能尚未設定，請在伺服器 .env 填入 GEMMA_API_URL、GEMMA_USERNAME、GEMMA_PASSWORD'),
     },
   },
   paths: {
@@ -519,6 +539,41 @@ export const openapi = {
       delete: op('寶寶成長紀錄', '刪除一筆紀錄', { role: 'editor', params: [bookId, idParam('babyId', '寶寶 ID'), idParam()], res: noContent, codes: [403, 404] }),
     },
 
+    '/books/{bookId}/ai/status': {
+      get: op('AI 記帳', 'AI 功能是否已設定', { role: 'member', params: [bookId], res: ok({ type: 'object', properties: { enabled: { type: 'boolean' } } }), codes: [404] }),
+    },
+    '/books/{bookId}/ai/parse': {
+      post: op('AI 記帳', '一句話整理成記帳草稿', {
+        role: 'editor', params: [bookId], codes: [403, 404, 502, 503],
+        description: '例如「午餐 120 元」「昨天全聯買菜 856」。只回傳草稿，不會存檔。',
+        req: body({ type: 'object', required: ['text'], properties: { text: { type: 'string', example: '午餐 120 元' } } }),
+        res: ok(ref('AiDraft')),
+      }),
+    },
+    '/books/{bookId}/ai/ask': {
+      post: op('AI 記帳', '問帳本問題', {
+        role: 'member', params: [bookId], codes: [404, 502, 503],
+        description: '模型會呼叫 summary / transactions 工具查詢這本帳本，再用文字回答',
+        req: body({ type: 'object', required: ['question'], properties: { question: { type: 'string', example: '這個月餐費花多少' }, history: { type: 'array', items: { type: 'object', properties: { role: { type: 'string', enum: ['user', 'assistant'] }, content: { type: 'string' } } } } } }),
+        res: ok(ref('AiAnswer')),
+      }),
+    },
+    '/books/{bookId}/ai/message': {
+      post: op('AI 記帳', '聊天框（自動判斷記帳或提問）', {
+        role: 'member', params: [bookId], codes: [404, 502, 503],
+        description: '看起來像記帳（有金額、不是問句）時回傳 `kind: draft`，否則回傳 `kind: answer`。檢視者一律當成提問。',
+        req: body({ type: 'object', required: ['text'], properties: { text: { type: 'string' }, history: { type: 'array', items: { type: 'object' } } } }),
+        res: ok({ type: 'object', properties: { kind: { type: 'string', enum: ['draft', 'answer'] }, draft: ref('AiDraft'), answer: { type: 'string' }, calls: { type: 'array', items: { type: 'object' } } } }),
+      }),
+    },
+    '/books/{bookId}/ai/receipt': {
+      post: op('AI 記帳', '收據／發票照片辨識', {
+        role: 'editor', params: [bookId], codes: [403, 404, 502, 503],
+        description: '上傳照片（欄位 photo），回傳金額、日期、店家、品項的草稿，不會存檔。照片不會存到伺服器。',
+        req: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['photo'], properties: { photo: { type: 'string', format: 'binary', description: 'JPG/PNG/WEBP，最大 8MB' } } } } } },
+        res: ok(ref('AiDraft')),
+      }),
+    },
     '/books/{bookId}/reports/summary': {
       get: op('報表', '單月摘要', {
         role: 'member', params: [bookId], res: ok(ref('Summary')), codes: [404],

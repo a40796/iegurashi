@@ -1,0 +1,284 @@
+// AI 記帳：聊天記帳解析、帳本問答（工具呼叫）、收據辨識
+// 模型只負責「理解」，所有查詢都由後端用參數化 SQL 執行，並限定在目前這本帳本
+import { query } from '../db.js';
+import { badRequest } from '../errors.js';
+import { gemmaChat, extractJson } from './gemma.js';
+
+const TZ = process.env.TZ_NAME || 'Asia/Taipei';
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const WEEK = '日一二三四五六';
+
+/** 帳本時區的今天 YYYY-MM-DD */
+export function todayIn(tz = TZ, now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+const weekdayOf = d => '週' + WEEK[new Date(d + 'T00:00:00Z').getUTCDay()];
+const monthEnd = m => { const [y, mm] = m.split('-').map(Number); return `${m}-${String(new Date(Date.UTC(y, mm, 0)).getUTCDate()).padStart(2, '0')}`; };
+
+/** 日期正規化：接受 YYYY-MM-DD、YYYY/M/D、民國年（115/12/7），無效時回傳 null */
+export function normalizeDate(v) {
+  if (typeof v !== 'string') return null;
+  const m = v.trim().match(/^(\d{2,4})[-/.年](\d{1,2})[-/.月](\d{1,2})/);
+  if (!m) return null;
+  let y = Number(m[1]);
+  if (y < 1911) y += 1911; // 民國年
+  const d = `${y}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  const t = new Date(d + 'T00:00:00Z');
+  return Number.isNaN(t.getTime()) || t.toISOString().slice(0, 10) !== d ? null : d;
+}
+
+const toAmount = v => {
+  const n = typeof v === 'number' ? v : Number(String(v ?? '').replace(/[^\d.]/g, ''));
+  return Number.isFinite(n) && n > 0 && n < 1e12 ? Math.round(n * 100) / 100 : null;
+};
+
+/** 帳本的分類、帳戶、成員（給模型看名稱，給後端對應 ID） */
+export async function bookContext(bookId) {
+  const [cats, accs, mems] = await Promise.all([
+    query('SELECT id, name, kind FROM categories WHERE book_id = $1 AND NOT archived ORDER BY kind, sort, created_at', [bookId]),
+    query('SELECT id, name, type, currency FROM accounts WHERE book_id = $1 AND NOT archived ORDER BY sort, created_at', [bookId]),
+    query('SELECT id, name FROM members WHERE book_id = $1 AND NOT archived ORDER BY created_at', [bookId]),
+  ]);
+  return { categories: cats.rows, accounts: accs.rows, members: mems.rows };
+}
+
+/** 依名稱找出最接近的項目：完全相同 > 互相包含 > 共同字數最多（例如「餐費」→「餐飲」） */
+function matchByName(list, name, { fuzzy = false } = {}) {
+  if (!name || typeof name !== 'string') return null;
+  const n = name.trim();
+  if (!n) return null;
+  const hit = list.find(x => x.name === n) || list.find(x => n.includes(x.name) || x.name.includes(n));
+  if (hit || !fuzzy) return hit || null;
+  let best = null, score = 0;
+  for (const x of list) {
+    const sc = [...new Set(x.name)].filter(ch => !'其他費用'.includes(ch) && n.includes(ch)).length;
+    if (sc > score) { best = x; score = sc; }
+  }
+  return best;
+}
+
+// 模型挑不到分類時，用常見關鍵字對應到預設分類名稱
+const CATEGORY_HINTS = [
+  [/餐|飯|麵|食|飲|咖啡|奶茶|便當|早午|宵夜|菜|超市|全聯|超商|7-?11|全家/, '餐飲'],
+  [/車|捷運|高鐵|台鐵|公車|油|停車|uber|計程|機票|悠遊/i, '交通'],
+  [/房租|租金|管理費|房貸/, '居住'],
+  [/水費|電費|瓦斯|網路|電信|日用|清潔|衛生紙/, '居家'],
+  [/醫|藥|診|掛號|牙/, '醫療'],
+  [/電影|遊戲|ktv|演唱會|訂閱|netflix/i, '娛樂'],
+  [/衣|鞋|網購|蝦皮|momo|購物/i, '購物'],
+];
+function hintCategory(cats, ...texts) {
+  const t = texts.filter(Boolean).join(' ');
+  for (const [re, name] of CATEGORY_HINTS) if (re.test(t)) { const c = cats.find(x => x.name === name); if (c) return c; }
+  return null;
+}
+
+/** 把模型給的欄位轉成可以直接送 POST /transactions 的草稿（不會存檔） */
+export function toDraft(raw, ctx, { memberId, today, fallbackText = '' }) {
+  const type = raw?.type === 'income' ? 'income' : 'expense';
+  let amount = toAmount(raw?.amount ?? raw?.total);
+  if (!amount) {
+    // 模型沒抓到金額時，從原文找數字
+    const m = String(fallbackText).match(/(\d[\d,]*(?:\.\d+)?)/);
+    amount = m ? toAmount(m[1].replace(/,/g, '')) : null;
+  }
+  const cats = ctx.categories.filter(c => c.kind === type);
+  const category = matchByName(cats, raw?.category, { fuzzy: true })
+    || (type === 'expense' ? hintCategory(cats, raw?.category, raw?.note, raw?.store, fallbackText) : null)
+    || cats.find(c => c.name === (type === 'income' ? '其他收入' : '其他'))
+    || cats[0] || null;
+  const account = matchByName(ctx.accounts, raw?.account);
+  const member = matchByName(ctx.members, raw?.member) || ctx.members.find(m => m.id === memberId) || null;
+  const store = typeof raw?.store === 'string' ? raw.store.trim().slice(0, 40) : '';
+  const items = Array.isArray(raw?.items)
+    ? raw.items.slice(0, 30).map(it => {
+        if (typeof it === 'string') return { name: it.trim().slice(0, 40) };
+        return { name: String(it?.name ?? '').trim().slice(0, 40), qty: toAmount(it?.qty) || undefined, price: toAmount(it?.price) || undefined };
+      }).filter(it => it.name)
+    : [];
+  const baseNote = typeof raw?.note === 'string' ? raw.note.trim() : '';
+  const itemText = items.map(i => i.name).join('、');
+  const note = [store, baseNote && baseNote !== store ? baseNote : '', !baseNote && itemText ? itemText : '']
+    .filter(Boolean).join(' ').slice(0, 200);
+  return {
+    type,
+    amount,
+    date: normalizeDate(raw?.date) || today,
+    categoryId: category?.id || null,
+    categoryName: category?.name || null,
+    accountId: account?.id || null,
+    memberId: member?.id || null,
+    note,
+    store: store || null,
+    items,
+  };
+}
+
+const ctxLines = ctx => [
+  `支出分類：${ctx.categories.filter(c => c.kind === 'expense').map(c => c.name).join('、') || '（無）'}`,
+  `收入分類：${ctx.categories.filter(c => c.kind === 'income').map(c => c.name).join('、') || '（無）'}`,
+  `帳戶：${ctx.accounts.map(a => a.name).join('、') || '（無）'}`,
+  `成員：${ctx.members.map(m => m.name).join('、') || '（無）'}`,
+].join('\n');
+
+const DRAFT_SCHEMA = {
+  type: 'object',
+  properties: {
+    type: { type: 'string', enum: ['expense', 'income'] },
+    amount: { type: 'number' },
+    date: { type: 'string' },
+    category: { type: 'string' },
+    account: { type: ['string', 'null'] },
+    member: { type: ['string', 'null'] },
+    store: { type: ['string', 'null'] },
+    items: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, qty: { type: ['number', 'null'] }, price: { type: ['number', 'null'] } } } },
+    note: { type: 'string' },
+  },
+  required: ['type', 'amount', 'date', 'category'],
+};
+
+// ---------- 1. 聊天記帳 ----------
+export async function parseEntry({ bookId, memberId, text, today = todayIn() }) {
+  const ctx = await bookContext(bookId);
+  const system = [
+    '你是家庭記帳 App 的記帳助手。把使用者的一句話轉成一筆記帳資料，只輸出 JSON，不要其他文字。',
+    `今天是 ${today}（${weekdayOf(today)}）。「昨天」「前天」「上週五」等請換算成 YYYY-MM-DD。沒提到日期就用今天。`,
+    ctxLines(ctx),
+    'JSON 欄位：type（expense 支出 / income 收入）、amount（數字，不含幣別）、date（YYYY-MM-DD）、category（必須從上面同類型的分類名稱挑一個最接近的）、account（使用者有提到才填，否則 null）、member（有提到是誰付的才填，否則 null）、store（店家，沒有就 null）、items（品項陣列，每項 {name, qty, price}，沒有就 []）、note（簡短備註，例如「午餐」）。',
+    '例：「午餐 120 元」→ {"type":"expense","amount":120,"date":"' + today + '","category":"餐飲","account":null,"member":null,"store":null,"items":[],"note":"午餐"}',
+  ].join('\n');
+  const reply = await gemmaChat({ system, messages: [{ role: 'user', content: text }], format: DRAFT_SCHEMA });
+  const raw = extractJson(reply) || {};
+  const draft = toDraft(raw, ctx, { memberId, today, fallbackText: text });
+  if (!draft.amount) throw badRequest('看不出這筆的金額，請再說一次，例如「午餐 120 元」');
+  return draft;
+}
+
+// ---------- 2. 帳本問答（工具呼叫） ----------
+const TOOL_DOC = `你可以使用下列工具查詢這本帳本（金額都已換算成帳本主幣別）：
+1. summary：加總統計
+   args: {"from":"YYYY-MM-DD","to":"YYYY-MM-DD","type":"expense|income","group_by":"category|member|account|month|none","category":"分類名稱（選填）"}
+2. transactions：列出明細
+   args: {"from":"YYYY-MM-DD","to":"YYYY-MM-DD","type":"expense|income（選填）","category":"分類名稱（選填）","keyword":"備註關鍵字（選填）","order":"date|amount","limit":1-30}
+
+每次回覆只輸出一個 JSON 物件，二選一：
+- 需要資料時：{"tool":"summary","args":{...}} 或 {"tool":"transactions","args":{...}}
+- 可以回答時：{"answer":"用繁體中文、簡短口語地回答，金額加上千分位"}
+不要捏造數字，數字一定要來自工具結果。`;
+
+const ASK_SCHEMA = {
+  type: 'object',
+  properties: { tool: { type: 'string', enum: ['summary', 'transactions'] }, args: { type: 'object' }, answer: { type: 'string' } },
+};
+
+function rangeArgs(a, today) {
+  const month = today.slice(0, 7);
+  let from = normalizeDate(a?.from) || `${month}-01`;
+  let to = normalizeDate(a?.to) || monthEnd(month);
+  if (from > to) [from, to] = [to, from];
+  return { from, to };
+}
+
+const SUM = 'SUM(t.amount * a.rate)::numeric(18,2)';
+
+export async function runTool(bookId, ctx, name, args, today) {
+  const { from, to } = rangeArgs(args, today);
+  const type = args?.type === 'income' ? 'income' : args?.type === 'expense' ? 'expense' : null;
+  const v = [bookId, from, to];
+  const where = ['t.book_id = $1', 't.date >= $2', 't.date <= $3', "t.type <> 'transfer'"];
+  if (type || name === 'summary') { v.push(type || 'expense'); where.push(`t.type = $${v.length}`); }
+  if (args?.category) {
+    const cat = matchByName(ctx.categories, args.category);
+    if (!cat) return { from, to, error: `沒有「${args.category}」這個分類`, categories: ctx.categories.map(c => c.name) };
+    v.push(cat.id); where.push(`t.category_id = $${v.length}`);
+  }
+  if (name === 'summary') {
+    const g = ['category', 'member', 'account', 'month'].includes(args?.group_by) ? args.group_by : 'none';
+    const key = {
+      category: "COALESCE(c.name, '未分類')", member: "COALESCE(m.name, '未指定')", account: 'a.name', month: "to_char(t.date, 'YYYY-MM')", none: "'合計'",
+    }[g];
+    const { rows } = await query(
+      `SELECT ${key} AS name, ${SUM} AS total, COUNT(*)::int AS count
+         FROM transactions t JOIN accounts a ON a.id = t.account_id
+         LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN members m ON m.id = t.member_id
+        WHERE ${where.join(' AND ')}
+        GROUP BY 1 ORDER BY ${g === 'month' ? '1' : 'total DESC'} LIMIT 50`, v);
+    const total = rows.reduce((s, r) => s + r.total, 0);
+    return { from, to, type: type || 'expense', group_by: g, total: Math.round(total * 100) / 100, rows };
+  }
+  if (name === 'transactions') {
+    if (args?.keyword) { v.push(`%${String(args.keyword).slice(0, 30)}%`); where.push(`t.note ILIKE $${v.length}`); }
+    const limit = Math.min(Math.max(parseInt(args?.limit, 10) || 10, 1), 30);
+    const order = args?.order === 'amount' ? 'base_amount DESC' : 't.date DESC, t.created_at DESC';
+    v.push(limit);
+    const { rows } = await query(
+      `SELECT t.date, t.type, (t.amount * a.rate)::numeric(18,2) AS base_amount, COALESCE(c.name, '') AS category,
+              t.note, a.name AS account, COALESCE(m.name, '') AS member
+         FROM transactions t JOIN accounts a ON a.id = t.account_id
+         LEFT JOIN categories c ON c.id = t.category_id LEFT JOIN members m ON m.id = t.member_id
+        WHERE ${where.join(' AND ')}
+        ORDER BY ${order} LIMIT $${v.length}`, v);
+    return { from, to, count: rows.length, rows: rows.map(r => ({ ...r, amount: r.base_amount, base_amount: undefined })) };
+  }
+  return { error: `沒有 ${name} 這個工具，只能用 summary 或 transactions` };
+}
+
+const MAX_TOOL_ROUNDS = 4;
+
+export async function askLedger({ bookId, question, history = [], today = todayIn(), baseCurrency = 'TWD' }) {
+  const ctx = await bookContext(bookId);
+  const month = today.slice(0, 7);
+  const system = [
+    '你是家庭記帳 App 的帳本助理，根據使用者自己的記帳資料回答問題。',
+    `今天是 ${today}（${weekdayOf(today)}），這個月是 ${month}-01 到 ${monthEnd(month)}。帳本主幣別是 ${baseCurrency}。`,
+    ctxLines(ctx),
+    TOOL_DOC,
+  ].join('\n\n');
+  const messages = history
+    .filter(m => m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string')
+    .slice(-6)
+    .map(m => ({ role: m.role, content: m.content.slice(0, 1000) }));
+  messages.push({ role: 'user', content: question });
+
+  const calls = [];
+  for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+    const last = round === MAX_TOOL_ROUNDS;
+    if (last) messages.push({ role: 'user', content: '（系統）工具次數已用完，請根據上面的工具結果直接輸出 {"answer":"..."}。' });
+    const reply = await gemmaChat({ system, messages, format: ASK_SCHEMA });
+    const j = extractJson(reply);
+    if (!j) return { answer: reply.trim() || '抱歉，我沒有理解這個問題，可以換個說法嗎？', calls };
+    if (typeof j.answer === 'string' && j.answer.trim() && !j.tool) return { answer: j.answer.trim(), calls };
+    if (!j.tool || last) return { answer: (j.answer || '').trim() || '抱歉，我查不到可以回答的資料。', calls };
+    const result = await runTool(bookId, ctx, j.tool, j.args || {}, today);
+    calls.push({ tool: j.tool, args: j.args || {}, result });
+    messages.push({ role: 'assistant', content: JSON.stringify({ tool: j.tool, args: j.args || {} }) });
+    messages.push({ role: 'user', content: `（系統）工具 ${j.tool} 的結果：\n${JSON.stringify(result).slice(0, 6000)}\n\n請繼續：需要更多資料就再呼叫工具，否則輸出 {"answer":"..."}。` });
+  }
+  return { answer: '抱歉，我查不到可以回答的資料。', calls };
+}
+
+// ---------- 3. 收據辨識 ----------
+export async function readReceipt({ bookId, memberId, imageBase64, today = todayIn() }) {
+  const ctx = await bookContext(bookId);
+  const system = [
+    '你是家庭記帳 App 的收據辨識助手。看圖片中的收據、發票或電子發票證明聯，只輸出 JSON，不要其他文字。',
+    `今天是 ${today}。發票上的民國年請換算成西元（民國 115 年 = 2026 年）。看不清楚日期就用今天。`,
+    ctxLines(ctx),
+    'JSON 欄位：type 固定 "expense"、amount（總計/合計金額，數字）、date（YYYY-MM-DD）、store（店家名稱）、items（品項陣列，每項 {name, qty, price}）、category（從支出分類挑一個最接近的）、account（null）、member（null）、note（空字串）。',
+    '如果圖片不是收據或發票，輸出 {"error":"不是收據"}。',
+  ].join('\n');
+  const reply = await gemmaChat({
+    system,
+    messages: [{ role: 'user', content: '請辨識這張收據。', images: [imageBase64] }],
+    format: DRAFT_SCHEMA,
+  });
+  const raw = extractJson(reply) || {};
+  if (raw.error) throw badRequest('這張圖看起來不是收據或發票，請換一張清楚的照片');
+  const draft = toDraft({ ...raw, type: 'expense' }, ctx, { memberId, today });
+  if (!draft.amount) throw badRequest('辨識不出總金額，請拍清楚一點，或直接手動輸入');
+  return draft;
+}
+
+// ---------- 自動判斷：記帳還是提問 ----------
+const QUESTION_RE = /[?？]|多少|幾[筆次元塊天個]|哪[一個些類裡天]|什麼|甚麼|嗎|呢|比較|統計|平均|總共|合計|最[多少高低大貴]|趨勢|排行|分析|如何|怎麼/;
+export const looksLikeQuestion = text => QUESTION_RE.test(text) || !/\d|[一二兩三四五六七八九十百千萬]+\s*[元塊]/.test(text);
