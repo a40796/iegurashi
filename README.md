@@ -11,6 +11,8 @@
 
 **🔗 線上體驗：[app.kansoapp.org](https://app.kansoapp.org/#/)**（註冊新帳號即可建立自己的帳本；本機執行時可使用 `npm run seed:demo` 建立一組含示範資料的帳號）
 
+**🆕 [AI 記帳](#-ai-記帳用說的就能記帳)**：打一句話記帳、問帳本問題、拍收據自動辨識，全部由自架的 Gemma 模型處理，帳本不用交給第三方 AI 服務。
+
 前端採用 Quasar 2 + Vue 3（Composition API）+ Pinia，後端採用 Node.js / Express / PostgreSQL，並以 JWT 處理身分驗證、zod 進行輸入驗證。
 
 | 部分 | 技術 |
@@ -20,6 +22,49 @@
 | 桌面版 | Quasar Electron 模式 |
 | 後端 | Node.js 20+ / Express 4 / zod / JWT |
 | 資料庫 | PostgreSQL 13+ |
+
+---
+
+## ✨ AI 記帳：用說的就能記帳
+
+家暮らし 串接自架的 Gemma 模型（[言の葉 kotonoha](https://github.com/a40796/gemma-api)，跑在自己電腦上的 Ollama），不用把帳本交給任何雲端 AI 服務。打開「AI 記帳」頁就能：
+
+| | |
+|---|---|
+| 💬 **一句話記帳** | 輸入「昨天全聯買菜 486、午餐 150」，自動拆成兩筆，整理出日期、分類、金額、店家。每筆都先給你確認，按「確認儲存」或「全部儲存」才會入帳，也能點「修改」打開原本的記帳視窗調整。 |
+| 📊 **問帳本問題** | 「這個月餐費花多少」「哪類最花錢」「最近 5 筆最大的支出」。模型只決定要查什麼，實際查詢由後端用參數化 SQL 在你的帳本裡執行，答案的數字都來自真實資料，不是模型猜的。可以展開「查詢了哪些資料」看它查了什麼。 |
+| 🧾 **拍收據辨識** | 拍發票或收據，自動抓出總金額、日期、店家和品項，民國年自動換成西元。照片在手機上先縮小再上傳，伺服器只在記憶體裡處理，不會存檔。 |
+
+<p>
+  <img src="docs/images/ai-chat-entry.png" alt="一句話記兩筆、問這個月哪類最花錢" width="64%">
+  <img src="docs/images/ai-mobile.png" alt="手機上拍收據辨識" width="30%">
+</p>
+<img src="docs/images/ai-receipt.png" alt="收據辨識出金額、日期、店家與品項" width="64%">
+
+<sub>截圖為示範帳號的資料。</sub>
+
+**怎麼運作**
+
+```
+手機／網頁 ──► 家暮らし 後端 ──► kotonoha（/api/chat，Gemma + Ollama）
+                 │  ▲                  ▲
+                 │  └ 工具呼叫：summary / transactions（只查目前這本帳本）
+                 └ 帳密只放在 server/.env，前端拿不到
+```
+
+- **隱私**：記帳資料與收據照片只在你自己的伺服器和自己的 GPU 之間流動；送給模型時固定關閉網路搜尋。
+- **可靠**：要求模型輸出 JSON Schema（Ollama structured output），後端再做一次檢查：分類對不到時用字詞相近度與常見關鍵字對應；模型漏掉某一筆時，會把句子拆段逐段重問；店家沒填時從常見店家名稱補上。
+- **權限沿用帳本設定**：記帳者以上才能記帳和辨識收據，檢視者只能問問題。
+
+**啟用方式**：在 `server/.env` 填入下面三項後重啟（沒填時 AI 頁面會顯示尚未設定，其他功能不受影響）。
+
+```bash
+GEMMA_API_URL=https://ai.你的網域     # kotonoha 的網址
+GEMMA_USERNAME=...                   # kotonoha 帳號
+GEMMA_PASSWORD=...
+```
+
+API 在 `/api/books/{bookId}/ai/*`（`parse`、`ask`、`message`、`receipt`、`status`），詳見 Swagger 文件的「AI 記帳」分類。收據辨識需要 kotonoha 支援圖片的版本與有視覺能力的模型（例如 gemma4）。
 
 ---
 
@@ -94,6 +139,8 @@ server/
   migrations/              資料表、外鍵、CHECK 限制，依序執行
   src/services/ledger.js   餘額計算、套用分配規則、定期收支的日期推算
   src/services/notify.js   LINE 推播，沒設 token 時安靜略過
+  src/services/gemma.js    呼叫自架 Gemma（kotonoha），token 快取與自動重新登入
+  src/services/aiLedger.js AI 記帳：一句話解析、帳本問答的工具呼叫、收據辨識
   src/jobs/                定期記帳、到期提醒的排程
   src/routes/              每個資源一個檔案
   src/openapi.js           API 規格，Swagger UI 用
@@ -101,7 +148,7 @@ server/
 client/
   src/stores/              auth、book（目前帳本與參考資料）
   src/components/TxDialog.vue   記帳用的主要視窗
-  src/pages/               各功能頁面
+  src/pages/               各功能頁面（AiPage.vue 是 AI 記帳）
   src-capacitor/ src-electron/ src-pwa/   各平台打包設定
 ```
 
