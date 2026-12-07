@@ -20,6 +20,7 @@ import reports from './routes/reports.js';
 import shopping from './routes/shopping.js';
 import chores from './routes/chores.js';
 import babies from './routes/babies.js';
+import ai from './routes/ai.js';
 import { uploadsRoot } from './services/uploads.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -66,6 +67,7 @@ export function createApp() {
   book.use('/shopping', shopping);
   book.use('/chores', chores);
   book.use('/babies', babies);
+  book.use('/ai', ai);
   app.use('/api/books/:bookId', book);
 
   app.use('/api', (_req, res) => res.status(404).json({ error: '找不到這個 API' }));

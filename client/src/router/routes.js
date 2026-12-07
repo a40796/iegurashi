@@ -24,6 +24,7 @@ const routes = [
       { path: 'growth', name: 'growth', component: () => import('pages/GrowthPage.vue'), meta: { title: '寶寶成長紀錄' } },
       { path: 'recurring', name: 'recurring', component: () => import('pages/RecurringPage.vue'), meta: { title: '定期收支' } },
       { path: 'settings', name: 'settings', component: () => import('pages/SettingsPage.vue'), meta: { title: '設定' } },
+      { path: 'ai', name: 'ai', component: () => import('pages/AiPage.vue'), meta: { title: 'AI 記帳' } },
       { path: 'more', name: 'more', component: () => import('pages/MorePage.vue'), meta: { title: '更多' } },
     ],
   },

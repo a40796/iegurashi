@@ -288,6 +288,14 @@ watch(() => book.tx.open, isOpen => {
     reset(r.type)
     Object.assign(f, { amount: r.amount, date: r.next_date, note: r.name, memberId: r.member_id || book.me?.id, accountId: r.account_id, toAccountId: r.to_account_id, categoryId: r.category_id })
     if (r.type === 'income') { applyRuleDefaults(); f.accountId = r.account_id }
+  } else if (p.draft) {
+    // AI 記帳整理出來的草稿：帶入欄位讓使用者修改後再存
+    const d = p.draft
+    reset(d.type)
+    Object.assign(f, {
+      amount: d.amount, date: d.date || f.date, note: d.note || '',
+      categoryId: d.categoryId || f.categoryId, accountId: d.accountId || f.accountId, memberId: d.memberId || f.memberId,
+    })
   } else {
     reset(p.type || 'expense')
   }
@@ -374,6 +382,7 @@ async function save (again) {
         : data.length > 1 ? `已記入收入，並扣除產生 ${data.length - 1} 筆紀錄` : `已新增${TX_TYPES[f.type]} ${fmt(f.amount)}`
     }
     LocalStorage.set('lastAccount', f.accountId)
+    book.tx.preset?.onSaved?.()
     $q.notify({ type: 'positive', message: msg })
     await book.refresh()
     if (again) {

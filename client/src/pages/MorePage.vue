@@ -16,6 +16,7 @@ import { useBookStore } from 'stores/book'
 import { fmtS } from 'src/utils/format'
 const book = useBookStore()
 const items = computed(() => [
+  { to: 'ai', label: 'AI 記帳', icon: 'auto_awesome', sub: '一句話記帳、問帳本問題、拍收據辨識' },
   { to: 'accounts', label: '帳戶', icon: 'account_balance_wallet', sub: `${book.liveAccounts.length} 個 · 總資產 ${fmtS(book.liveAccounts.reduce((s, a) => s + a.balance * a.rate, 0))}` },
   { to: 'goals', label: '資金分配筆記', icon: 'edit_note', sub: '記錄現在累積的錢想怎麼分配' },
   { to: 'shopping', label: '購物清單', icon: 'shopping_cart', sub: '全家共用，即時同步' },
