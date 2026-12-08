@@ -254,6 +254,17 @@ test('LINE 記帳：綁定、確認、復原、權限、切換帳本', async () 
   await handleEvent(postback(UV, other), api);
   assert.match(api.last()[0].text, /處理過或過期/);
 
+  // 問問題不用選帳本：直接查目前那本，可以一鍵改查別本
+  await handleEvent(textEvent(U, '這個月花了多少？'), api);
+  const ans = api.last()[0];
+  assert.match(ans.text, /^【.+】\n這個月餐飲花了 120 元$/);
+  assert.doesNotMatch(ans.text, /要記到哪一本/);
+  const switchTo = quick(ans);
+  assert.equal(switchTo.length, 1, '只列出其他帳本');
+  await handleEvent(postback(U, switchTo[0]), api);
+  assert.match(api.last()[0].text, /^【.+】\n這個月餐飲花了 120 元$/);
+  assert.notEqual(api.last()[0].text.split('\n')[0], ans.text.split('\n')[0], '改查的是另一本');
+
   // 句子開頭寫帳本名稱：不用再選
   await handleEvent(textEvent(U, 'LINE 測試家 午餐 120'), api);
   assert.match(api.last()[0].text, /要記這 1 筆嗎？（LINE 測試家）/);

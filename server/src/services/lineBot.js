@@ -173,15 +173,21 @@ function remember(lineUserId, role, content) {
   history.set(lineUserId, h.slice(-6));
 }
 
-async function answer(lineUserId, cur, text, api) {
+/** 回答問題。綁定多本帳本時，標出查的是哪本，並附上「改查其他帳本」的按鈕 */
+async function answer(lineUserId, cur, text, api, list = []) {
   const out = await askLedger({ bookId: cur.book_id, question: text, history: history.get(lineUserId) || [], baseCurrency: cur.base_currency });
   remember(lineUserId, 'user', text);
   remember(lineUserId, 'assistant', out.answer);
-  return api.textMessage(out.answer);
+  const others = list.filter(m => m.member_id !== cur.member_id);
+  if (!others.length) return api.textMessage(out.answer);
+  const id = randomUUID().slice(0, 8);
+  asking.set(id, { lineUserId, text, imageId: null, at: Date.now() });
+  return api.textMessage(`【${cur.book_name}】\n${out.answer}`,
+    others.map(m => ({ label: `查 ${m.book_name}`, data: `k:${id}:${m.member_id}`, displayText: `改查 ${m.book_name}` })));
 }
 
 /** 在指定帳本處理一句話或一張收據照片：記帳草稿，或回答問題 */
-async function processInBook(lineUserId, cur, text, imageId, api) {
+async function processInBook(lineUserId, cur, text, imageId, api, list = []) {
   if (!aiEnabled()) return api.textMessage('AI 功能還沒設定好，目前不能用 LINE 記帳。');
   const canEdit = cur.role !== 'viewer';
   api.startLoading(lineUserId, 60);
@@ -200,7 +206,7 @@ async function processInBook(lineUserId, cur, text, imageId, api) {
       if (e.status !== 400) throw e; // 看不出金額時，當成問題回答
     }
   }
-  return answer(lineUserId, cur, text, api);
+  return answer(lineUserId, cur, text, api, list);
 }
 
 /** 處理一個 LINE webhook 事件。api 可以替換，方便測試 */
@@ -262,7 +268,7 @@ export async function handleEvent(event, api = defaultApi) {
         if (!m) return send(api.textMessage('找不到這本帳本。'));
         asking.delete(id);
         selectedBook.set(lineUserId, m.member_id); // 下次把這本排在第一個
-        return send(await processInBook(lineUserId, m, a.text, a.imageId, api));
+        return send(await processInBook(lineUserId, m, a.text, a.imageId, api, list));
       }
       return;
     }
@@ -285,9 +291,12 @@ export async function handleEvent(event, api = defaultApi) {
         history.delete(lineUserId);
         return send(api.textMessage(`已切換到「${hit.member.book_name}」。`));
       }
-      if (hit) return send(await processInBook(lineUserId, hit.member, hit.rest, null, api));
+      if (hit) return send(await processInBook(lineUserId, hit.member, hit.rest, null, api, list));
 
-      // 沒寫帳本：先問要記到哪一本（上次用的排第一個）
+      // 問問題不用先選：直接查目前的帳本，回覆裡可以一鍵改查其他帳本
+      if (text && looksLikeQuestion(text)) return send(await processInBook(lineUserId, cur, text, null, api, list));
+
+      // 記帳沒寫帳本：先問要記到哪一本（上次用的排第一個）
       const id = randomUUID().slice(0, 8);
       asking.set(id, { lineUserId, text, imageId, at: Date.now() });
       const ordered = [cur, ...list.filter(m => m.member_id !== cur.member_id)];
