@@ -18,10 +18,12 @@ const selectedBook = new Map(); // lineUserId -> memberId（綁定多本帳本�
 const lastAccount = new Map();  // `${lineUserId}:${bookId}` -> accountId
 const history = new Map();      // lineUserId -> 最近幾輪問答，讓追問有上下文
 const seenEvents = new Map();   // webhookEventId -> at（LINE 重送時不要重複處理）
+const asking = new Map();       // id -> { lineUserId, text, imageId, at }（綁定多本帳本時，等使用者選帳本）
 
 function sweep(now = Date.now()) {
   for (const [k, v] of pending) if (now - v.at > PENDING_TTL) pending.delete(k);
   for (const [k, v] of undoable) if (now - v.at > UNDO_TTL) undoable.delete(k);
+  for (const [k, v] of asking) if (now - v.at > PENDING_TTL) asking.delete(k);
   for (const [k, at] of seenEvents) if (now - at > 10 * 60 * 1000) seenEvents.delete(k);
 }
 
@@ -44,7 +46,8 @@ export const HELP_TEXT = [
   '',
   '傳收據或發票照片也可以記帳。',
   '',
-  '有好幾本帳本時，句子前面加帳本名稱就記到那本，例如「Albert 牛排 200」。',
+  '有好幾本帳本時，每次都會問你要記到哪一本；',
+  '句子前面加帳本名稱就不用再選，例如「Albert 牛排 200」。',
   '其他指令：「帳本」切換帳本、「ID」查自己的 LINE ID',
 ].join('\n');
 
@@ -177,6 +180,29 @@ async function answer(lineUserId, cur, text, api) {
   return api.textMessage(out.answer);
 }
 
+/** 在指定帳本處理一句話或一張收據照片：記帳草稿，或回答問題 */
+async function processInBook(lineUserId, cur, text, imageId, api) {
+  if (!aiEnabled()) return api.textMessage('AI 功能還沒設定好，目前不能用 LINE 記帳。');
+  const canEdit = cur.role !== 'viewer';
+  api.startLoading(lineUserId, 60);
+
+  if (imageId) {
+    if (!canEdit) return api.textMessage('檢視者只能查看，不能記帳。');
+    const base64 = await api.getContentBase64(imageId);
+    const draft = await readReceipt({ bookId: cur.book_id, memberId: cur.member_id, imageBase64: base64 });
+    return draftsMessage(lineUserId, cur, [draft], api);
+  }
+  if (canEdit && !looksLikeQuestion(text)) {
+    try {
+      const drafts = await parseEntries({ bookId: cur.book_id, memberId: cur.member_id, text });
+      return await draftsMessage(lineUserId, cur, drafts, api);
+    } catch (e) {
+      if (e.status !== 400) throw e; // 看不出金額時，當成問題回答
+    }
+  }
+  return answer(lineUserId, cur, text, api);
+}
+
 /** 處理一個 LINE webhook 事件。api 可以替換，方便測試 */
 export async function handleEvent(event, api = defaultApi) {
   sweep();
@@ -210,16 +236,14 @@ export async function handleEvent(event, api = defaultApi) {
   if (event.type !== 'message' && event.type !== 'postback') return;
 
   try {
-    const found = await current(lineUserId);
-    const { list } = found;
-    let { cur } = found;
-    let text = event.type === 'message' && event.message?.type === 'text' ? event.message.text.trim() : '';
+    const { list, cur } = await current(lineUserId);
+    const text = event.type === 'message' && event.message?.type === 'text' ? event.message.text.trim() : '';
 
     if (text && ID_RE.test(text)) return send([api.textMessage('你的 LINE User ID 是（下一則可以直接複製）：'), api.textMessage(lineUserId)]);
     if (!cur) return send([api.textMessage(NOT_BOUND_TEXT), api.textMessage(lineUserId)]);
 
     if (event.type === 'postback') {
-      const [kind, id] = String(event.postback?.data || '').split(':');
+      const [kind, id, extra] = String(event.postback?.data || '').split(':');
       if (kind === 'c') return send(await confirmDrafts(lineUserId, id, api));
       if (kind === 'x') { pending.delete(id); return send(api.textMessage('已取消，沒有記錄。')); }
       if (kind === 'u') return send(await undo(lineUserId, id, api));
@@ -229,6 +253,16 @@ export async function handleEvent(event, api = defaultApi) {
         selectedBook.set(lineUserId, m.member_id);
         history.delete(lineUserId);
         return send(api.textMessage(`已切換到「${m.book_name}」，之後記帳都會記到這本。`));
+      }
+      if (kind === 'k') {
+        // 選好帳本：用那本帳本的分類、帳戶處理剛剛那句話或那張照片
+        const a = asking.get(id);
+        const m = list.find(x => x.member_id === extra);
+        if (!a || a.lineUserId !== lineUserId) return send(api.textMessage('這則已經處理過或過期了，請重新傳一次。'));
+        if (!m) return send(api.textMessage('找不到這本帳本。'));
+        asking.delete(id);
+        selectedBook.set(lineUserId, m.member_id); // 下次把這本排在第一個
+        return send(await processInBook(lineUserId, m, a.text, a.imageId, api));
       }
       return;
     }
@@ -240,38 +274,28 @@ export async function handleEvent(event, api = defaultApi) {
         list.map(m => ({ label: m.book_name, data: `b:${m.member_id}`, displayText: `切換到 ${m.book_name}` }))));
     }
 
-    // 「Albert 牛排 200」：開頭是帳本名稱，這一句記到那本；只打帳本名稱就直接切換
-    if (text && list.length > 1) {
-      const hit = bookFromPrefix(list, text);
+    const imageId = event.message?.type === 'image' ? event.message.id : null;
+    if (!text && !imageId) return send(api.textMessage('目前支援文字和收據照片。'));
+
+    if (list.length > 1) {
+      // 「Albert 牛排 200」：開頭是帳本名稱就直接記到那本；只打帳本名稱就切換
+      const hit = text ? bookFromPrefix(list, text) : null;
       if (hit && !hit.rest) {
         selectedBook.set(lineUserId, hit.member.member_id);
         history.delete(lineUserId);
-        return send(api.textMessage(`已切換到「${hit.member.book_name}」，之後記帳都會記到這本。`));
+        return send(api.textMessage(`已切換到「${hit.member.book_name}」。`));
       }
-      if (hit) { cur = hit.member; text = hit.rest; }
-    }
+      if (hit) return send(await processInBook(lineUserId, hit.member, hit.rest, null, api));
 
-    if (!aiEnabled()) return send(api.textMessage('AI 功能還沒設定好，目前不能用 LINE 記帳。'));
-    const canEdit = cur.role !== 'viewer';
-    api.startLoading(lineUserId, 60);
-
-    if (event.message?.type === 'image') {
-      if (!canEdit) return send(api.textMessage('檢視者只能查看，不能記帳。'));
-      const base64 = await api.getContentBase64(event.message.id);
-      const draft = await readReceipt({ bookId: cur.book_id, memberId: cur.member_id, imageBase64: base64 });
-      return send(await draftsMessage(lineUserId, cur, [draft], api));
+      // 沒寫帳本：先問要記到哪一本（上次用的排第一個）
+      const id = randomUUID().slice(0, 8);
+      asking.set(id, { lineUserId, text, imageId, at: Date.now() });
+      const ordered = [cur, ...list.filter(m => m.member_id !== cur.member_id)];
+      const preview = imageId ? '（收據照片）' : `「${text.length > 40 ? `${text.slice(0, 40)}…` : text}」`;
+      return send(api.textMessage(`要記到哪一本？\n${preview}`,
+        ordered.map(m => ({ label: m.book_name, data: `k:${id}:${m.member_id}`, displayText: `記到 ${m.book_name}` }))));
     }
-    if (!text) return send(api.textMessage('目前支援文字和收據照片。'));
-
-    if (canEdit && !looksLikeQuestion(text)) {
-      try {
-        const drafts = await parseEntries({ bookId: cur.book_id, memberId: cur.member_id, text });
-        return send(await draftsMessage(lineUserId, cur, drafts, api));
-      } catch (e) {
-        if (e.status !== 400) throw e; // 看不出金額時，當成問題回答
-      }
-    }
-    return send(await answer(lineUserId, cur, text, api));
+    return send(await processInBook(lineUserId, cur, text, imageId, api));
   } catch (e) {
     console.error('LINE 事件處理失敗', e);
     const msg = e.status && e.status < 500 ? e.message : (e.message?.includes('AI') ? e.message : '處理時發生錯誤，請稍後再試。');
@@ -280,4 +304,4 @@ export async function handleEvent(event, api = defaultApi) {
 }
 
 /** 測試用 */
-export const _state = { pending, undoable, selectedBook, lastAccount, history, seenEvents };
+export const _state = { pending, undoable, selectedBook, lastAccount, history, seenEvents, asking };

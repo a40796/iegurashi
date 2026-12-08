@@ -217,19 +217,46 @@ test('LINE 記帳：綁定、確認、復原、權限、切換帳本', async () 
   assert.equal(opts.length, 2);
   await handleEvent(postback(U, `b:${me2}`), api);
   assert.match(api.last()[0].text, /已切換到「個人帳」/);
-  await handleEvent(textEvent(U, '午餐 120'), api);
-  assert.match(api.last()[0].text, /（個人帳）/);
-  assert.match(api.last()[0].text, /現金/);
   // 不能切到不屬於自己的帳本
   await handleEvent(postback(U, `b:${grandma}`), api);
   assert.match(api.last()[0].text, /找不到這本帳本/);
 
-  // 句子開頭寫帳本名稱：這一句記到那本，不改變目前的帳本
-  await handleEvent(textEvent(U, 'LINE 測試家 午餐 120'), api);
-  assert.match(api.last()[0].text, /（LINE 測試家）/);
+  // 綁定多本帳本時，每次記帳都先問要記到哪一本（上次用的排第一個）
+  await handleEvent(textEvent(U, '午餐 120'), api);
+  const ask = api.last()[0];
+  assert.match(ask.text, /要記到哪一本？\n「午餐 120」/);
+  const choices = quick(ask);
+  assert.equal(choices.length, 2);
+  assert.ok(choices[0].endsWith(`:${me2}`), '目前選的帳本排第一個');
+  assert.ok(choices[1].endsWith(`:${me}`));
+  // 選「LINE 測試家」：用那本的帳戶
+  await handleEvent(postback(U, choices[1]), api);
+  assert.match(api.last()[0].text, /要記這 1 筆嗎？（LINE 測試家）/);
   assert.match(api.last()[0].text, /共同帳戶/);
-  await handleEvent(textEvent(U, '說明'), api);
-  assert.match(api.last()[0].text, /目前記到「個人帳」/);
+  // 同一個選項不能按兩次
+  await handleEvent(postback(U, choices[0]), api);
+  assert.match(api.last()[0].text, /處理過或過期/);
+  // 剛選的帳本下次排第一個
+  await handleEvent(textEvent(U, '晚餐 120'), api);
+  assert.ok(quick(api.last()[0])[0].endsWith(`:${me}`));
+  // 選「個人帳」：用那本的帳戶
+  await handleEvent(postback(U, quick(api.last()[0])[1]), api);
+  assert.match(api.last()[0].text, /（個人帳）/);
+  assert.match(api.last()[0].text, /現金/);
+  // 收據照片也會先問
+  await handleEvent({ type: 'message', webhookEventId: `e${++evId}`, replyToken: 'rt', source: { type: 'user', userId: U }, message: { type: 'image', id: 'img3' } }, api);
+  assert.match(api.last()[0].text, /（收據照片）/);
+  await handleEvent(postback(U, quick(api.last()[0])[0]), api);
+  assert.match(api.last()[0].text, /全聯 −356/);
+  // 別人不能幫我選
+  await handleEvent(textEvent(U, '午餐 120'), api);
+  const other = quick(api.last()[0])[0];
+  await handleEvent(postback(UV, other), api);
+  assert.match(api.last()[0].text, /處理過或過期/);
+
+  // 句子開頭寫帳本名稱：不用再選
+  await handleEvent(textEvent(U, 'LINE 測試家 午餐 120'), api);
+  assert.match(api.last()[0].text, /要記這 1 筆嗎？（LINE 測試家）/);
   // 只打帳本名稱（不分大小寫）就切換
   await handleEvent(textEvent(U, 'line 測試家'), api);
   assert.match(api.last()[0].text, /已切換到「LINE 測試家」/);
