@@ -21,6 +21,7 @@ import shopping from './routes/shopping.js';
 import chores from './routes/chores.js';
 import babies from './routes/babies.js';
 import ai from './routes/ai.js';
+import { lineWebhook } from './routes/line.js';
 import { uploadsRoot } from './services/uploads.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -36,6 +37,8 @@ export function createApp() {
   // ▼ 關閉 CSP 避免阻擋 Quasar 前端靜態資源與圖示
   app.use(helmet({ contentSecurityPolicy: false }));
   app.use(cors({ origin: (o, cb) => cb(null, !o || o === 'null' || origins.includes(o)) }));
+  // LINE webhook 要用原始 body 驗證簽章，必須放在 express.json 之前
+  app.post('/api/line/webhook', express.raw({ type: '*/*', limit: '1mb' }), lineWebhook);
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req, res) => res.json({ ok: true }));

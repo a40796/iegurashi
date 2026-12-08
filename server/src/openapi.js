@@ -286,6 +286,7 @@ export const openapi = {
   security: [{ bearerAuth: [] }],
   tags: [
     { name: '帳號', description: '註冊、登入' },
+    { name: 'LINE', description: 'LINE 記帳機器人' },
     { name: '帳本', description: '建立、切換、取得帳本資料' },
     { name: '成員與邀請' },
     { name: '帳戶' },
@@ -312,6 +313,18 @@ export const openapi = {
     },
   },
   paths: {
+    '/line/webhook': {
+      post: {
+        ...op('LINE', 'LINE Messaging API webhook', {
+          description: '由 LINE 平台呼叫，不需要登入，但必須帶正確的 `x-line-signature`（用 Channel secret 簽章）。收到後先回 200，再在背景用 AI 處理文字記帳、收據照片與帳本問答。',
+          res: ok({ type: 'object', properties: { ok: { type: 'boolean' } } }),
+          codes: [],
+        }),
+        security: [],
+        parameters: [{ name: 'x-line-signature', in: 'header', required: true, schema: { type: 'string' } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { type: 'object', properties: { destination: { type: 'string' }, events: { type: 'array', items: { type: 'object' } } } } } } },
+      },
+    },
     '/health': { get: { ...op('帳號', '健康檢查'), security: [], responses: { 200: ok({ type: 'object', properties: { ok: { type: 'boolean' } } }) } } },
     '/auth/register': {
       post: {
