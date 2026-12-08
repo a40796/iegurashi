@@ -43,6 +43,8 @@ export const HELP_TEXT = [
   '・上週最大筆的支出是什麼？',
   '',
   '傳收據或發票照片也可以記帳。',
+  '',
+  '有好幾本帳本時，句子前面加帳本名稱就記到那本，例如「Albert 牛排 200」。',
   '其他指令：「帳本」切換帳本、「ID」查自己的 LINE ID',
 ].join('\n');
 
@@ -85,6 +87,25 @@ async function bookNames(bookId) {
     account: id => a.rows.find(x => x.id === id)?.name || '',
     member: id => m.rows.find(x => x.id === id)?.name || '',
   };
+}
+
+/**
+ * 句子開頭是帳本名稱時，這一句改記到那本（不改變目前選的帳本）。
+ * 例：「Albert 牛排 200」「家用：午餐 120」「Albert牛排200」。
+ * 中文帳本名稱後面要有空白或標點，避免「家」吃掉「家樂福」。
+ */
+export function bookFromPrefix(list, text) {
+  const lower = text.toLowerCase();
+  const hits = list
+    .filter(m => m.book_name && lower.startsWith(m.book_name.toLowerCase()))
+    .sort((a, b) => b.book_name.length - a.book_name.length);
+  for (const m of hits) {
+    const after = text.slice(m.book_name.length);
+    const sep = /^[\s:：,，、]/.test(after);
+    const asciiEdge = /[A-Za-z0-9]$/.test(m.book_name) && /^[^A-Za-z0-9]/.test(after);
+    if (after === '' || sep || asciiEdge) return { member: m, rest: after.replace(/^[\s:：,，、]+/, '') };
+  }
+  return null;
 }
 
 /** 沒指定帳戶時：這個 LINE 使用者上次用的帳戶 > 主幣別的第一個帳戶 */
@@ -189,8 +210,10 @@ export async function handleEvent(event, api = defaultApi) {
   if (event.type !== 'message' && event.type !== 'postback') return;
 
   try {
-    const { list, cur } = await current(lineUserId);
-    const text = event.type === 'message' && event.message?.type === 'text' ? event.message.text.trim() : '';
+    const found = await current(lineUserId);
+    const { list } = found;
+    let { cur } = found;
+    let text = event.type === 'message' && event.message?.type === 'text' ? event.message.text.trim() : '';
 
     if (text && ID_RE.test(text)) return send([api.textMessage('你的 LINE User ID 是（下一則可以直接複製）：'), api.textMessage(lineUserId)]);
     if (!cur) return send([api.textMessage(NOT_BOUND_TEXT), api.textMessage(lineUserId)]);
@@ -215,6 +238,17 @@ export async function handleEvent(event, api = defaultApi) {
       if (list.length < 2) return send(api.textMessage(`你只綁定了一本帳本：「${cur.book_name}」。`));
       return send(api.textMessage(`目前記到「${cur.book_name}」，要切換到哪一本？`,
         list.map(m => ({ label: m.book_name, data: `b:${m.member_id}`, displayText: `切換到 ${m.book_name}` }))));
+    }
+
+    // 「Albert 牛排 200」：開頭是帳本名稱，這一句記到那本；只打帳本名稱就直接切換
+    if (text && list.length > 1) {
+      const hit = bookFromPrefix(list, text);
+      if (hit && !hit.rest) {
+        selectedBook.set(lineUserId, hit.member.member_id);
+        history.delete(lineUserId);
+        return send(api.textMessage(`已切換到「${hit.member.book_name}」，之後記帳都會記到這本。`));
+      }
+      if (hit) { cur = hit.member; text = hit.rest; }
     }
 
     if (!aiEnabled()) return send(api.textMessage('AI 功能還沒設定好，目前不能用 LINE 記帳。'));

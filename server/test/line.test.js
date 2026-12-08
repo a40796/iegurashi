@@ -7,7 +7,7 @@ import { createApp } from '../src/app.js';
 import { pool } from '../src/db.js';
 import { resetGemmaToken } from '../src/services/gemma.js';
 import { verifySignature, textMessage } from '../src/services/lineApi.js';
-import { handleEvent, _state } from '../src/services/lineBot.js';
+import { handleEvent, bookFromPrefix, _state } from '../src/services/lineBot.js';
 
 let server, fake, base;
 const SECRET = 'test-line-channel-secret';
@@ -224,11 +224,39 @@ test('LINE 記帳：綁定、確認、復原、權限、切換帳本', async () 
   await handleEvent(postback(U, `b:${grandma}`), api);
   assert.match(api.last()[0].text, /找不到這本帳本/);
 
+  // 句子開頭寫帳本名稱：這一句記到那本，不改變目前的帳本
+  await handleEvent(textEvent(U, 'LINE 測試家 午餐 120'), api);
+  assert.match(api.last()[0].text, /（LINE 測試家）/);
+  assert.match(api.last()[0].text, /共同帳戶/);
+  await handleEvent(textEvent(U, '說明'), api);
+  assert.match(api.last()[0].text, /目前記到「個人帳」/);
+  // 只打帳本名稱（不分大小寫）就切換
+  await handleEvent(textEvent(U, 'line 測試家'), api);
+  assert.match(api.last()[0].text, /已切換到「LINE 測試家」/);
+
   // 13. 成員被封存後就不能再用 LINE 記帳
   await call('PATCH', `${B}/members/${grandma}`, T, { archived: true });
   api = fakeApi();
   await handleEvent(textEvent(UV, '午餐 120'), api);
   assert.match(api.last()[0].text, /還沒綁定/);
+});
+
+test('句子開頭的帳本名稱', () => {
+  const list = [
+    { member_id: 'a', book_name: 'Albert' },
+    { member_id: 'h', book_name: '家' },
+    { member_id: 'h2', book_name: '家用帳' },
+  ];
+  const hit = t => { const r = bookFromPrefix(list, t); return r && [r.member.member_id, r.rest]; };
+  assert.deepEqual(hit('Albert 牛排200'), ['a', '牛排200']);
+  assert.deepEqual(hit('albert牛排200'), ['a', '牛排200'], '英文名稱後面直接接中文也可以');
+  assert.deepEqual(hit('Albert：午餐 120'), ['a', '午餐 120']);
+  assert.equal(hit('Alberto 午餐 120'), null, '英文名稱要完整');
+  assert.deepEqual(hit('家 午餐 120'), ['h', '午餐 120']);
+  assert.equal(hit('家樂福 500'), null, '中文名稱後面要有空白或標點');
+  assert.deepEqual(hit('家用帳、午餐 120'), ['h2', '午餐 120'], '名稱較長的優先');
+  assert.deepEqual(hit('Albert'), ['a', '']);
+  assert.equal(hit('午餐 120'), null);
 });
 
 test('清理記憶體中的暫存', () => {
