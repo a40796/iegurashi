@@ -13,6 +13,10 @@
 
 **🆕 [AI 記帳](#-ai-記帳用說的就能記帳)**：打一句話記帳、問帳本問題、拍收據自動辨識，全部由自架的 Gemma 模型處理，帳本不用交給第三方 AI 服務。
 
+**🆕 [LINE 記帳](#-line-記帳不用打開-app)**：在 LINE 傳「午餐 120」或一張收據照片，確認後就入帳；全家共用一個官方帳號，各自記在自己名下。
+
+**📐 [系統架構與設計說明](docs/architecture.md)**：完整流程圖、AI 的信任邊界、Webhook 安全性與各項設計決策。
+
 前端採用 Quasar 2 + Vue 3（Composition API）+ Pinia，後端採用 Node.js / Express / PostgreSQL，並以 JWT 處理身分驗證、zod 進行輸入驗證。
 
 | 部分 | 技術 |
@@ -22,6 +26,28 @@
 | 桌面版 | Quasar Electron 模式 |
 | 後端 | Node.js 20+ / Express 4 / zod / JWT |
 | 資料庫 | PostgreSQL 13+ |
+
+---
+
+## 🏗️ 系統架構
+
+```mermaid
+flowchart LR
+  subgraph C["使用者端（同一份 Quasar 程式碼）"]
+    W["🌐 Web / PWA"]
+    M["📱 iOS / Android"]
+    D["💻 桌面版"]
+  end
+  L["💬 LINE"] --> LP["LINE Platform"]
+  C -->|HTTPS| CF["☁️ Cloudflare Tunnel"]
+  LP -->|Webhook| CF
+  CF --> E["Express API"]
+  E --> P[("PostgreSQL")]
+  E --> G["🤖 自架 Gemma"]
+  E -.->|回覆・提醒| LP
+```
+
+所有入口共用同一套 API 與權限；AI 跑在自己的機器上；整套系統部署在家裡的一台 Mac，透過 Cloudflare Tunnel 對外，不需要固定 IP。各環節的細節與設計理由請見 **[docs/architecture.md](docs/architecture.md)**。
 
 ---
 
@@ -43,13 +69,16 @@
 
 <sub>截圖為示範帳號的資料。</sub>
 
-**怎麼運作**
+**怎麼運作**：模型只負責「理解」，從不直接碰資料庫。
 
-```
-手機／網頁 ──► 家暮らし 後端 ──► kotonoha（/api/chat，Gemma + Ollama）
-                 │  ▲                  ▲
-                 │  └ 工具呼叫：summary / transactions（只查目前這本帳本）
-                 └ 帳密只放在 server/.env，前端拿不到
+```mermaid
+flowchart LR
+  U["一句話／問題／收據"] --> G["Gemma<br/>結構化 JSON"]
+  G --> V["後端檢查<br/>名稱對 ID・金額日期正規化<br/>漏掉的段落重問"]
+  V --> C{"使用者確認"}
+  C -->|確認| DB[("寫入")]
+  G -.->|"問帳本：只能呼叫 summary / transactions 工具"| Q["參數化 SQL<br/>限定目前帳本"]
+  Q -.-> G
 ```
 
 - **隱私**：記帳資料與收據照片只在你自己的伺服器和自己的 GPU 之間流動；送給模型時固定關閉網路搜尋。
@@ -65,6 +94,52 @@ GEMMA_PASSWORD=...
 ```
 
 API 在 `/api/books/{bookId}/ai/*`（`parse`、`ask`、`message`、`receipt`、`status`），詳見 Swagger 文件的「AI 記帳」分類。收據辨識需要 kotonoha 支援圖片的版本與有視覺能力的模型（例如 gemma4）。
+
+---
+
+## 💬 LINE 記帳：不用打開 App
+
+全家加同一個 LINE 官方帳號就能記帳。AI 解析和網頁版共用同一套程式，權限也跟網頁版一樣。
+
+| 傳什麼 | 會發生什麼 |
+|---|---|
+| `午餐 120`、`昨天全聯 486、加油 1000` | 回覆草稿，按「確認記帳」才入帳；10 分鐘內可以「復原」 |
+| 收據或發票照片 | 辨識金額、日期、店家，一樣先給草稿 |
+| `這個月餐飲花多少？` | 直接回答，數字來自資料庫 |
+| 綁定好幾本帳本時 | 記帳前先問「要記到哪一本？」；問問題直接查並可一鍵改查別本；句首寫帳本名稱（`Albert 牛排 200`）就不用選 |
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as 使用者
+  participant L as LINE
+  participant S as 家暮らし
+  participant G as Gemma
+  participant D as PostgreSQL
+  U->>L: 午餐 120
+  L->>S: Webhook（HMAC 簽章）
+  S-->>L: 200（先回應，背景處理）
+  S->>G: 句子 + 這本帳本的分類與帳戶
+  G-->>S: JSON 草稿
+  S->>S: 驗證、對應 ID
+  S-->>U: 草稿 + 確認／取消
+  U->>S: 確認
+  S->>D: 交易內寫入（重新檢查權限）
+  S-->>U: 已記錄 + 復原
+```
+
+**實作重點**
+- **安全**：用原始 body 驗證 `x-line-signature`（HMAC-SHA256 + `timingSafeEqual`），所以 webhook 掛在 `express.json()` 之前。
+- **可靠**：先回 200 避免 LINE 逾時重送，再用 `webhookEventId` 去重；AI 想太久、reply token 過期時自動改用 push。
+- **不怕 AI 猜錯**：一律先給草稿，按確認才寫入，寫入前重新檢查成員資格與角色，10 分鐘內可復原。
+- **綁定**：在網頁「設定 → 成員」填入 LINE User ID（機器人會告訴你自己的 ID），不需要額外的資料表。
+
+**啟用方式**：在 LINE Developers 建立 Messaging API channel，把 Webhook URL 設為 `https://你的網域/api/line/webhook`，並在 `server/.env` 填入：
+
+```bash
+LINE_CHANNEL_ACCESS_TOKEN=...   # Messaging API 分頁的 long-lived token（也用於到期提醒）
+LINE_CHANNEL_SECRET=...         # Basic settings 分頁的 Channel secret
+```
 
 ---
 
@@ -141,10 +216,15 @@ server/
   src/services/notify.js   LINE 推播，沒設 token 時安靜略過
   src/services/gemma.js    呼叫自架 Gemma（kotonoha），token 快取與自動重新登入
   src/services/aiLedger.js AI 記帳：一句話解析、帳本問答的工具呼叫、收據辨識
+  src/services/lineBot.js  LINE 記帳：訊息分流、草稿確認、復原、多帳本選擇
+  src/services/lineApi.js  LINE Messaging API：簽章驗證、reply／push、Quick Reply
+  src/routes/line.js       LINE Webhook 入口
   src/jobs/                定期記帳、到期提醒的排程
   src/routes/              每個資源一個檔案
   src/openapi.js           API 規格，Swagger UI 用
-  test/                    整合測試
+  test/                    整合測試（假的 Gemma 與 LINE，真的 PostgreSQL）
+docs/
+  architecture.md          系統架構、流程圖與設計決策
 client/
   src/stores/              auth、book（目前帳本與參考資料）
   src/components/TxDialog.vue   記帳用的主要視窗
