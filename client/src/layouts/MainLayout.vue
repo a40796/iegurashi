@@ -9,7 +9,7 @@
         </q-btn>
         <q-space />
         <span class="text-caption text-muted">{{ $route.meta.title }}</span>
-        <q-btn v-if="$route.name !== 'ai'" flat round dense color="primary" icon="auto_awesome" aria-label="AI 記帳" :to="{ name: 'ai' }" />
+        <q-btn v-if="$route.name !== 'ai'" flat round dense size="sm" color="primary" icon="smart_toy" aria-label="AI 管家" @click="aiOpen = true" />
       </q-toolbar>
     </q-header>
 
@@ -63,6 +63,20 @@
     <TxDialog />
     <SalaryGroupDialog />
 
+    <!-- 隨時叫出 AI 管家 -->
+    <q-page-sticky v-if="!mobile && $route.name !== 'ai'" position="bottom-right" :offset="[18, 18]">
+      <q-btn fab icon="smart_toy" color="primary" aria-label="AI 管家" @click="aiOpen = true" />
+    </q-page-sticky>
+    <q-dialog v-model="aiOpen" :maximized="$q.screen.lt.sm">
+      <q-card class="sheet ai-sheet column no-wrap">
+        <q-card-section class="row items-center q-pb-none">
+          <div class="text-h6 col">AI 管家</div>
+          <q-btn flat round dense icon="close" v-close-popup />
+        </q-card-section>
+        <AiChat class="col q-px-md q-pb-md" />
+      </q-card>
+    </q-dialog>
+
     <!-- 切換帳本 -->
     <q-dialog v-model="booksOpen">
       <q-card class="sheet">
@@ -94,6 +108,7 @@ import { useAuthStore } from 'stores/auth'
 import { ROLES, ROLE_DESC } from 'src/utils/format'
 import TxDialog from 'components/TxDialog.vue'
 import SalaryGroupDialog from 'components/SalaryGroupDialog.vue'
+import AiChat from 'components/AiChat.vue'
 
 const $q = useQuasar()
 const route = useRoute()
@@ -101,16 +116,18 @@ const router = useRouter()
 const book = useBookStore()
 const auth = useAuthStore()
 const booksOpen = ref(false)
+const aiOpen = ref(false)
 const mobile = computed(() => $q.screen.lt.md)
 
 const nav = [
   { to: 'overview', label: '總覽', icon: 'home' },
   { to: 'transactions', label: '明細', icon: 'list' },
-  { to: 'ai', label: 'AI 記帳', icon: 'auto_awesome' },
+  { to: 'ai', label: 'AI 管家', icon: 'auto_awesome' },
   { to: 'budget', label: '預算', icon: 'pie_chart' },
   { to: 'reports', label: '報表', icon: 'bar_chart' },
   { to: 'accounts', label: '帳戶', icon: 'account_balance_wallet' },
   { to: 'goals', label: '資金分配筆記', icon: 'edit_note' },
+  { to: 'stocks', label: '股票', icon: 'show_chart' },
   { to: 'shopping', label: '購物清單', icon: 'shopping_cart' },
   { to: 'chores', label: '家事分工', icon: 'checklist' },
   { to: 'growth', label: '寶寶成長', icon: 'child_care' },
@@ -158,4 +175,6 @@ function logout () {
 .add-tab { overflow: visible; }
 .add-btn { width: 52px; height: 52px; border-radius: 50%; background: var(--c-brand); color: #fff; display: grid; place-items: center; margin-top: -16px; box-shadow: var(--elevation-3); }
 .tabbar :deep(.q-tab--active .q-tab__icon) { background: color-mix(in srgb, var(--c-brand) 16%, transparent); border-radius: 999px; padding: 4px 18px; }
+.ai-sheet { height: 70vh; max-height: 640px; }
+.q-dialog__inner--maximized .ai-sheet { height: 100%; max-height: none; }
 </style>

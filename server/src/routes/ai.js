@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ah, badRequest } from '../errors.js';
 import { requireRole } from '../bookAccess.js';
 import { aiEnabled } from '../services/gemma.js';
-import { parseEntries, askLedger, readReceipt, looksLikeQuestion } from '../services/aiLedger.js';
+import { parseEntries, askLedger, readReceipt, looksLikeQuestion, looksLikeOtherAction } from '../services/aiLedger.js';
 
 const r = Router({ mergeParams: true });
 
@@ -33,11 +33,11 @@ r.post('/ask', ah(async (req, res) => {
   res.json(await askLedger({ bookId: req.bookId, question: body.question, history: body.history, baseCurrency: req.member.base_currency }));
 }));
 
-/** 聊天框：自動判斷是記帳還是提問 */
+/** 聊天框：自動判斷是記帳、問其他頁面的資料，還是單純提問 */
 r.post('/message', ah(async (req, res) => {
   const body = z.object({ text, history }).parse(req.body);
   const canEdit = req.member.role !== 'viewer';
-  if (!looksLikeQuestion(body.text) && canEdit) {
+  if (!looksLikeQuestion(body.text) && !looksLikeOtherAction(body.text) && canEdit) {
     try {
       const drafts = await parseEntries({ bookId: req.bookId, memberId: req.member.id, text: body.text });
       return res.json({ kind: 'drafts', drafts });
@@ -46,7 +46,9 @@ r.post('/message', ah(async (req, res) => {
     }
   }
   const out = await askLedger({ bookId: req.bookId, question: body.text, history: body.history, baseCurrency: req.member.base_currency });
-  res.json({ kind: 'answer', ...out });
+  // 沒有編輯權限時，不提供可以新增/修改資料的動作草稿，只留文字回答
+  if (out.actionDraft && !canEdit) return res.json({ kind: 'answer', answer: out.answer, calls: out.calls });
+  res.json({ kind: out.actionDraft ? 'action' : 'answer', ...out });
 }));
 
 /** 收據／發票照片辨識：回傳草稿，不存檔 */

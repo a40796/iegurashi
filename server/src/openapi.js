@@ -149,6 +149,11 @@ const schemas = {
     type: 'object', required: ['items'],
     properties: { items: { type: 'array', items: { type: 'object', required: ['name', 'amount'], properties: { name: { type: 'string', example: '出國用' }, amount: { type: 'number', example: 50000 } } } } },
   },
+  StockEntry: { type: 'object', properties: { id: uuid, kind: { type: 'string', enum: ['principal', 'expense'] }, name: { type: 'string' }, amount: money, date } },
+  StockEntryInput: {
+    type: 'object', required: ['kind', 'amount', 'date'],
+    properties: { kind: { type: 'string', enum: ['principal', 'expense'] }, name: { type: 'string', example: '買進台積電' }, amount: { type: 'number', example: 10000 }, date },
+  },
   RuleItem: {
     type: 'object',
     properties: {
@@ -294,10 +299,11 @@ export const openapi = {
     { name: '交易', description: '支出、收入、轉帳' },
     { name: '預算' },
     { name: '資金分配筆記', description: '把現在累積的錢自由列幾項分配，純粹是自己的筆記' },
+    { name: '股票', description: '單純手動記錄本金與支出，不分月份，也不綁定帳戶或交易' },
     { name: '分配規則', description: '收入入帳時自動產生固定支出與轉帳' },
     { name: '定期收支' },
     { name: '報表' },
-    { name: 'AI 記帳', description: '用自架的 Gemma 模型：一句話記帳、問帳本問題、收據辨識。需在伺服器設定 GEMMA_API_URL / GEMMA_USERNAME / GEMMA_PASSWORD' },
+    { name: 'AI 管家', description: '用自架的 Gemma 模型：一句話記帳、問帳本或其他頁面的問題、收據辨識，也能新增/修改其他頁面的資料（需確認）。需在伺服器設定 GEMMA_API_URL / GEMMA_USERNAME / GEMMA_PASSWORD' },
   ],
   components: {
     securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: '貼上登入取得的 token（不用加 Bearer）' } },
@@ -443,6 +449,19 @@ export const openapi = {
       }),
     },
 
+    '/books/{bookId}/stocks': {
+      get: op('股票', '本金／支出細項列表', { role: 'member', params: [bookId], res: ok(arr('StockEntry')), codes: [404] }),
+      post: op('股票', '新增一筆本金追加或支出', {
+        role: 'editor', params: [bookId], codes: [403, 404],
+        description: '單純手動記錄，不分月份、不綁定帳戶或交易',
+        req: body(ref('StockEntryInput')), res: created(ref('StockEntry')),
+      }),
+    },
+    '/books/{bookId}/stocks/{id}': {
+      patch: op('股票', '修改細項', { role: 'editor', params: [bookId, idParam()], req: body(ref('StockEntryInput')), res: ok(ref('StockEntry')), codes: [403, 404] }),
+      delete: op('股票', '刪除細項', { role: 'editor', params: [bookId, idParam()], res: noContent, codes: [403, 404] }),
+    },
+
     '/books/{bookId}/rules': {
       get: op('分配規則', '規則列表', { role: 'member', params: [bookId], res: ok(arr('Rule')), codes: [404] }),
       post: op('分配規則', '新增規則', { role: 'owner', params: [bookId], description: '每位成員的每種收入只能有一條規則；「剩下的全部」最多一筆；所有帳戶要同幣別', req: body(ref('RuleInput')), res: created(ref('Rule')), codes: [403, 404, 409] }),
@@ -553,10 +572,10 @@ export const openapi = {
     },
 
     '/books/{bookId}/ai/status': {
-      get: op('AI 記帳', 'AI 功能是否已設定', { role: 'member', params: [bookId], res: ok({ type: 'object', properties: { enabled: { type: 'boolean' } } }), codes: [404] }),
+      get: op('AI 管家', 'AI 功能是否已設定', { role: 'member', params: [bookId], res: ok({ type: 'object', properties: { enabled: { type: 'boolean' } } }), codes: [404] }),
     },
     '/books/{bookId}/ai/parse': {
-      post: op('AI 記帳', '一句話整理成記帳草稿（可多筆）', {
+      post: op('AI 管家', '一句話整理成記帳草稿（可多筆）', {
         role: 'editor', params: [bookId], codes: [403, 404, 502, 503],
         description: '例如「午餐 120 元」「昨天全聯買菜 486、午餐 150」。一句話有幾個金額就回傳幾筆草稿，不會存檔。',
         req: body({ type: 'object', required: ['text'], properties: { text: { type: 'string', example: '昨天全聯買菜 486、午餐 150' } } }),
@@ -564,23 +583,30 @@ export const openapi = {
       }),
     },
     '/books/{bookId}/ai/ask': {
-      post: op('AI 記帳', '問帳本問題', {
+      post: op('AI 管家', '問帳本問題', {
         role: 'member', params: [bookId], codes: [404, 502, 503],
-        description: '模型會呼叫 summary / transactions 工具查詢這本帳本，再用文字回答',
+        description: '模型會呼叫 summary / transactions / budgets / stocks / fund_notes / shopping / chores / growth / accounts / recurring 等工具查詢這本帳本，再用文字回答',
         req: body({ type: 'object', required: ['question'], properties: { question: { type: 'string', example: '這個月餐費花多少' }, history: { type: 'array', items: { type: 'object', properties: { role: { type: 'string', enum: ['user', 'assistant'] }, content: { type: 'string' } } } } } }),
         res: ok(ref('AiAnswer')),
       }),
     },
     '/books/{bookId}/ai/message': {
-      post: op('AI 記帳', '聊天框（自動判斷記帳或提問）', {
+      post: op('AI 管家', '聊天框（自動判斷記帳、查詢其他頁面，或新增/修改其他頁面資料）', {
         role: 'member', params: [bookId], codes: [404, 502, 503],
-        description: '看起來像記帳（有金額、不是問句）時回傳 `kind: drafts`（一到多筆），否則回傳 `kind: answer`。檢視者一律當成提問。',
+        description: '看起來像記帳（有金額、不是問句）時回傳 `kind: drafts`（一到多筆）。問預算／股票／資金分配筆記／購物清單／家事分工／寶寶成長／帳戶／定期收支等問題，或要新增/修改這些資料時，回傳 `kind: answer`；如果是要新增/修改資料，會多帶一個 `actionDraft`（method/url/body），前端確認後直接呼叫該既有 API 存檔，`kind` 會是 `action`。檢視者看不到可以新增/修改的動作草稿。',
         req: body({ type: 'object', required: ['text'], properties: { text: { type: 'string' }, history: { type: 'array', items: { type: 'object' } } } }),
-        res: ok({ type: 'object', properties: { kind: { type: 'string', enum: ['drafts', 'answer'] }, drafts: arr('AiDraft'), answer: { type: 'string' }, calls: { type: 'array', items: { type: 'object' } } } }),
+        res: ok({
+          type: 'object',
+          properties: {
+            kind: { type: 'string', enum: ['drafts', 'answer', 'action'] }, drafts: arr('AiDraft'), answer: { type: 'string' },
+            actionDraft: { type: 'object', properties: { action: { type: 'string' }, label: { type: 'string' }, method: { type: 'string' }, url: { type: 'string' }, body: { type: 'object' }, summary: { type: 'string' } } },
+            calls: { type: 'array', items: { type: 'object' } },
+          },
+        }),
       }),
     },
     '/books/{bookId}/ai/receipt': {
-      post: op('AI 記帳', '收據／發票照片辨識', {
+      post: op('AI 管家', '收據／發票照片辨識', {
         role: 'editor', params: [bookId], codes: [403, 404, 502, 503],
         description: '上傳照片（欄位 photo），回傳金額、日期、店家、品項的草稿，不會存檔。照片不會存到伺服器。',
         req: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['photo'], properties: { photo: { type: 'string', format: 'binary', description: 'JPG/PNG/WEBP，最大 8MB' } } } } } },
