@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 760" font-family="system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif" role="img">
+  <title>AI 管家聊天設計稿：一句話記帳、新增股票、問帳本問題</title>
+  <desc>示意設計稿，非真實帳本畫面：使用者輸入一句話記帳與新增股票指令，AI 分別回覆記帳草稿卡片與動作草稿卡片供確認，也示範問答回覆。</desc>
+  <rect x="0" y="0" width="960" height="760" fill="#F7F7F9"/>
+
+  <text x="48" y="76" font-size="22" font-weight="600" fill="#26263A">AI 管家</text>
+  <text x="48" y="100" font-size="13" fill="#7C7B8C">打一句話記帳、問其他頁面，或新增/修改資料</text>
+  <line x1="48" y1="120" x2="912" y2="120" stroke="#E9E9EE" stroke-width="1"/>
+
+  <!-- 使用者：一句話記帳 -->
+  <rect x="612" y="148" width="300" height="48" rx="22" fill="#7A70E0"/>
+  <text x="762" y="173" text-anchor="middle" dominant-baseline="central" font-size="15" fill="#FFFFFF">昨天買菜 486、午餐150</text>
+
+  <!-- 記帳草稿卡片 -->
+  <rect x="48" y="212" width="560" height="124" rx="16" fill="#FFFFFF" stroke="#E9E9EE" stroke-width="1"/>
+  <text x="72" y="236" font-size="12" fill="#7C7B8C">幫你整理好了，確認一下：</text>
+  <circle cx="88" cy="268" r="18" fill="#FCE8D6"/>
+  <text x="88" y="269" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600" fill="#B5651D">餐</text>
+  <text x="118" y="264" font-size="15" font-weight="600" fill="#26263A">餐飲 · 全聯買菜</text>
+  <text x="118" y="284" font-size="12" fill="#7C7B8C">2026-12-06 週日 · 共同帳戶 · 小明</text>
+  <text x="584" y="274" text-anchor="end" dominant-baseline="central" font-size="18" font-weight="700" fill="#C8463D">−486</text>
+  <rect x="72" y="294" width="92" height="30" rx="15" fill="#7A70E0"/>
+  <text x="118" y="310" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="#FFFFFF">確認儲存</text>
+  <rect x="176" y="294" width="64" height="30" rx="15" fill="none" stroke="#7A70E0" stroke-width="1.2"/>
+  <text x="208" y="310" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="#7A70E0">修改</text>
+  <text x="256" y="310" dominant-baseline="central" font-size="12.5" fill="#7C7B8C">取消</text>
+
+  <!-- 使用者：新增股票 -->
+  <rect x="672" y="366" width="240" height="44" rx="20" fill="#7A70E0"/>
+  <text x="792" y="389" text-anchor="middle" dominant-baseline="central" font-size="14" fill="#FFFFFF">股票加本金 5000</text>
+
+  <!-- 新增/修改動作草稿卡片（新功能） -->
+  <rect x="48" y="430" width="560" height="110" rx="16" fill="#FFFFFF" stroke="#E9E9EE" stroke-width="1"/>
+  <text x="72" y="454" font-size="12" fill="#7C7B8C">新增股票紀錄</text>
+  <text x="72" y="481" font-size="15" font-weight="500" fill="#26263A">新增本金：本金 5,000</text>
+  <rect x="72" y="500" width="64" height="30" rx="15" fill="#7A70E0"/>
+  <text x="104" y="516" text-anchor="middle" dominant-baseline="central" font-size="12.5" fill="#FFFFFF">確認</text>
+  <text x="152" y="516" dominant-baseline="central" font-size="12.5" fill="#7C7B8C">取消</text>
+
+  <!-- 問答回覆 -->
+  <rect x="48" y="570" width="560" height="76" rx="16" fill="#FFFFFF" stroke="#E9E9EE" stroke-width="1"/>
+  <text x="72" y="599" font-size="15" fill="#26263A">這個月餐飲花了 3,240 元</text>
+  <text x="72" y="625" font-size="12" fill="#7C7B8C">▾ 查詢了哪些資料</text>
+
+  <!-- 輸入列 -->
+  <circle cx="72" cy="700" r="22" fill="#EEEDFE"/>
+  <rect x="61" y="693" width="22" height="15" rx="3" fill="#7A70E0"/>
+  <circle cx="72" cy="700.5" r="4.5" fill="#EEEDFE" stroke="#7A70E0" stroke-width="1.4"/>
+  <rect x="112" y="676" width="712" height="48" rx="24" fill="#F1F1F5" stroke="#E9E9EE" stroke-width="1"/>
+  <text x="132" y="700" dominant-baseline="central" font-size="13" fill="#7C7B8C">例如：午餐 120 元、股票加本金 5000</text>
+  <circle cx="868" cy="700" r="22" fill="#7A70E0"/>
+  <path d="M861,692 L877,700 L861,708 Z" fill="#FFFFFF"/>
+</svg>

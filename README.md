@@ -63,12 +63,12 @@ flowchart LR
 | 🧾 **拍收據辨識** | 拍發票或收據，自動抓出總金額、日期、店家和品項，民國年自動換成西元。照片在手機上先縮小再上傳，伺服器只在記憶體裡處理，不會存檔。 |
 
 <p>
-  <img src="docs/images/ai-chat-entry.png" alt="一句話記兩筆、問這個月哪類最花錢" width="64%">
-  <img src="docs/images/ai-mobile.png" alt="手機上拍收據辨識" width="30%">
+  <img src="docs/images/ai-chat-mockup.svg" alt="設計稿：一句話記兩筆、新增股票、問這個月哪類最花錢" width="64%">
+  <img src="docs/images/ai-mobile-mockup.svg" alt="設計稿：手機版任何頁面右上角的機器人圖示叫出 AI 管家" width="30%">
 </p>
-<img src="docs/images/ai-receipt.png" alt="收據辨識出金額、日期、店家與品項" width="64%">
+<img src="docs/images/ai-receipt-mockup.svg" alt="設計稿：收據辨識出金額、日期、店家與品項" width="64%">
 
-<sub>截圖為示範帳號的資料。</sub>
+<sub>以上為示意設計稿，非真實帳本畫面或資料。</sub>
 
 **怎麼運作**：模型只負責「理解」，從不直接碰資料庫。
 

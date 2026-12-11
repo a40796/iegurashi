@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 844" font-family="system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif" role="img">
+  <title>手機版設計稿：任何頁面右上角的機器人圖示叫出 AI 管家</title>
+  <desc>示意設計稿，非真實畫面：手機版股票頁面右上角有一個小的機器人圖示，點一下會在目前頁面上彈出 AI 管家聊天視窗，不需要離開目前頁面。</desc>
+  <rect x="0" y="0" width="390" height="844" fill="#F7F7F9"/>
+
+  <!-- 頁面標題列 -->
+  <rect x="0" y="0" width="390" height="56" fill="#FFFFFF"/>
+  <line x1="0" y1="56" x2="390" y2="56" stroke="#E9E9EE" stroke-width="1"/>
+  <path d="M26,18 L18,28 L26,38" stroke="#26263A" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="195" y="29" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="600" fill="#26263A">股票</text>
+  <circle cx="358" cy="28" r="16" fill="#EEEDFE"/>
+  <rect x="350" y="21" width="16" height="13" rx="4" fill="#7A70E0"/>
+  <line x1="358" y1="21" x2="358" y2="16" stroke="#7A70E0" stroke-width="1.6"/>
+  <circle cx="358" cy="14.5" r="1.8" fill="#7A70E0"/>
+  <circle cx="354.5" cy="27.3" r="1.5" fill="#FFFFFF"/>
+  <circle cx="361.5" cy="27.3" r="1.5" fill="#FFFFFF"/>
+
+  <!-- 指向機器人圖示的提示框 -->
+  <path d="M350,70 L358,45 L366,70 Z" fill="#26263A"/>
+  <rect x="190" y="70" width="172" height="42" rx="10" fill="#26263A"/>
+  <text x="276" y="86" text-anchor="middle" font-size="12" fill="#FFFFFF">任何頁面右上角</text>
+  <text x="276" y="102" text-anchor="middle" font-size="12" fill="#FFFFFF">點一下叫出 AI 管家</text>
+
+  <!-- 背景頁面內容（淡化，表示仍停留在原本頁面） -->
+  <g opacity="0.55">
+    <rect x="20" y="140" width="104" height="84" rx="12" fill="#FFFFFF" stroke="#E9E9EE" stroke-width="1"/>
+    <text x="72" y="168" text-anchor="middle" font-size="11" fill="#7C7B8C">本金</text>
+    <text x="72" y="190" text-anchor="middle" font-size="15" font-weight="600" fill="#26263A">120,000</text>
+    <rect x="143" y="140" width="104" height="84" rx="12" fill="#FFFFFF" stroke="#E9E9EE" stroke-width="1"/>
+    <text x="195" y="168" text-anchor="middle" font-size="11" fill="#7C7B8C">支出</text>
+    <text x="195" y="190" text-anchor="middle" font-size="15" font-weight="600" fill="#26263A">32,000</text>
+    <rect x="266" y="140" width="104" height="84" rx="12" fill="#FFFFFF" stroke="#E9E9EE" stroke-width="1"/>
+    <text x="318" y="168" text-anchor="middle" font-size="11" fill="#7C7B8C">餘額</text>
+    <text x="318" y="190" text-anchor="middle" font-size="15" font-weight="600" fill="#26263A">88,000</text>
+  </g>
+
+  <!-- 半透明遮罩，表示彈出視窗蓋在目前頁面上 -->
+  <rect x="0" y="56" width="390" height="788" fill="#000000" opacity="0.28"/>
+
+  <!-- AI 管家彈出聊天視窗 -->
+  <rect x="0" y="360" width="390" height="508" rx="24" fill="#FFFFFF" stroke="#E9E9EE" stroke-width="1"/>
+  <rect x="171" y="376" width="48" height="5" rx="2.5" fill="#E9E9EE"/>
+  <text x="24" y="416" font-size="16" font-weight="600" fill="#26263A">AI 管家</text>
+  <path d="M360,410 L372,422 M372,410 L360,422" stroke="#7C7B8C" stroke-width="1.8" stroke-linecap="round"/>
+  <line x1="0" y1="436" x2="390" y2="436" stroke="#E9E9EE" stroke-width="1"/>
+
+  <rect x="170" y="454" width="196" height="40" rx="18" fill="#7A70E0"/>
+  <text x="268" y="474" text-anchor="middle" dominant-baseline="central" font-size="13" fill="#FFFFFF">股票本金餘額多少</text>
+
+  <rect x="24" y="506" width="300" height="56" rx="16" fill="#F7F7F9" stroke="#E9E9EE" stroke-width="1"/>
+  <text x="40" y="528" font-size="13" fill="#26263A">本金 120,000，支出 32,000，</text>
+  <text x="40" y="546" font-size="13" fill="#26263A">餘額 88,000。</text>
+
+  <circle cx="44" cy="800" r="18" fill="#EEEDFE"/>
+  <rect x="35" y="794" width="18" height="12" rx="2.5" fill="#7A70E0"/>
+  <circle cx="44" cy="800" r="3.5" fill="#EEEDFE" stroke="#7A70E0" stroke-width="1.2"/>
+  <rect x="74" y="782" width="256" height="36" rx="18" fill="#F1F1F5" stroke="#E9E9EE" stroke-width="1"/>
+  <text x="90" y="800" dominant-baseline="central" font-size="12" fill="#7C7B8C">輸入訊息…</text>
+  <circle cx="354" cy="800" r="18" fill="#7A70E0"/>
+  <path d="M349,794 L361,800 L349,806 Z" fill="#FFFFFF"/>
+</svg>

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" font-family="system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif" role="img">
+  <title>收據辨識設計稿：拍照後自動整理成記帳草稿</title>
+  <desc>示意設計稿，非真實畫面：左邊是拍下的收據照片，右邊是 AI 辨識出來的店家、日期、分類、總金額與品項，整理成草稿讓使用者確認後再存檔。</desc>
+  <rect x="0" y="0" width="960" height="560" fill="#F7F7F9"/>
+
+  <text x="48" y="56" font-size="20" font-weight="600" fill="#26263A">拍收據自動辨識</text>
+  <text x="48" y="80" font-size="13" fill="#7C7B8C">民國年自動換算成西元，照片只在記憶體處理，不會存檔</text>
+
+  <!-- 收據照片（示意） -->
+  <rect x="48" y="140" width="280" height="360" rx="16" fill="#EDEDF2" stroke="#E9E9EE" stroke-width="1"/>
+  <rect x="72" y="170" width="180" height="10" rx="5" fill="#C9C9D1"/>
+  <rect x="72" y="204" width="150" height="10" rx="5" fill="#C9C9D1"/>
+  <rect x="72" y="238" width="200" height="10" rx="5" fill="#C9C9D1"/>
+  <rect x="72" y="272" width="140" height="10" rx="5" fill="#C9C9D1"/>
+  <rect x="72" y="306" width="190" height="10" rx="5" fill="#C9C9D1"/>
+  <rect x="72" y="340" width="160" height="10" rx="5" fill="#C9C9D1"/>
+  <rect x="72" y="374" width="170" height="10" rx="5" fill="#C9C9D1"/>
+  <rect x="72" y="408" width="160" height="14" rx="7" fill="#7A70E0"/>
+  <circle cx="300" cy="468" r="24" fill="#FFFFFF" stroke="#7A70E0" stroke-width="2"/>
+  <rect x="289" y="461" width="22" height="15" rx="3" fill="#7A70E0"/>
+  <circle cx="300" cy="468.5" r="4.5" fill="#FFFFFF" stroke="#7A70E0" stroke-width="1.4"/>
+
+  <!-- 辨識箭頭 -->
+  <text x="373" y="300" text-anchor="middle" font-size="13" fill="#7C7B8C">AI 辨識</text>
+  <line x1="336" y1="320" x2="402" y2="320" stroke="#7A70E0" stroke-width="2"/>
+  <path d="M402,312 L414,320 L402,328 Z" fill="#7A70E0"/>
+
+  <!-- 辨識出來的草稿卡片 -->
+  <rect x="432" y="140" width="480" height="280" rx="16" fill="#FFFFFF" stroke="#E9E9EE" stroke-width="1"/>
+  <text x="456" y="166" font-size="12" fill="#7C7B8C">從收據辨識出來的內容，確認一下：</text>
+  <circle cx="472" cy="200" r="18" fill="#FCE8D6"/>
+  <text x="472" y="201" text-anchor="middle" dominant-baseline="central" font-size="13" font-weight="600" fill="#B5651D">店</text>
+  <text x="500" y="196" font-size="16" font-weight="600" fill="#26263A">全聯福利中心</text>
+  <text x="500" y="216" font-size="12" fill="#7C7B8C">2026-12-06 · 餐飲</text>
+  <text x="888" y="206" text-anchor="end" dominant-baseline="central" font-size="20" font-weight="700" fill="#C8463D">−486</text>
+
+  <line x1="456" y1="240" x2="888" y2="240" stroke="#E9E9EE" stroke-width="1"/>
+
+  <text x="456" y="270" font-size="13" fill="#26263A">鮮奶 ×2</text>
+  <text x="888" y="270" text-anchor="end" font-size="13" fill="#7C7B8C">158</text>
+  <text x="456" y="298" font-size="13" fill="#26263A">吐司</text>
+  <text x="888" y="298" text-anchor="end" font-size="13" fill="#7C7B8C">45</text>
+  <text x="456" y="326" font-size="13" fill="#26263A">雞蛋 ×1</text>
+  <text x="888" y="326" text-anchor="end" font-size="13" fill="#7C7B8C">89</text>
+
+  <line x1="456" y1="348" x2="888" y2="348" stroke="#E9E9EE" stroke-width="1"/>
+
+  <rect x="456" y="364" width="108" height="34" rx="17" fill="#7A70E0"/>
+  <text x="510" y="382" text-anchor="middle" dominant-baseline="central" font-size="13" fill="#FFFFFF">確認儲存</text>
+  <rect x="576" y="364" width="76" height="34" rx="17" fill="none" stroke="#7A70E0" stroke-width="1.2"/>
+  <text x="614" y="382" text-anchor="middle" dominant-baseline="central" font-size="13" fill="#7A70E0">修改</text>
+  <text x="672" y="382" dominant-baseline="central" font-size="13" fill="#7C7B8C">取消</text>
+</svg>
