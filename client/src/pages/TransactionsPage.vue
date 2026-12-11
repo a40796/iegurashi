@@ -1,8 +1,8 @@
 <template>
   <q-page class="page">
     <div class="page-head">
-      <div class="t"><p>{{ monthLabel(book.month) }}，共 {{ txs.length }} 筆</p><h1>明細</h1></div>
-      <MonthNav />
+      <div class="t"><p>{{ monthLabel(book.month) }}，共 {{ txs.length }} 筆</p></div>
+      <div class="head-actions"><MonthNav /></div>
     </div>
 
     <div class="row q-gutter-sm q-mb-md items-center">
@@ -92,4 +92,9 @@ function open (t) {
 .sumline b { font-size: 15px; margin-left: 4px; }
 .day-head { color: var(--muted); font-size: 12px; font-weight: 700; padding: 10px 10px 2px; }
 :deep(.q-table tbody tr) { cursor: pointer; }
+@media (min-width: 1024px) {
+  .page-head { align-items: center; }
+  .page-head .head-actions { order: -1; }
+  .page-head .t p { font-size: 15px; }
+}
 </style>

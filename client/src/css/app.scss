@@ -40,6 +40,7 @@ body { background: var(--bg); color: var(--text); font-family: "Noto Sans TC", "
 .page-head .t { flex: 1; min-width: 200px; }
 .page-head h1 { margin: 2px 0 0; font-size: 26px; line-height: 1.25; font-weight: 700; letter-spacing: 0; }
 .page-head p { margin: 0; color: var(--muted); font-size: 13px; }
+.head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 
 .card { background: var(--surface); border-radius: 20px; padding: 20px; box-shadow: var(--elevation-1); }
 .card h2 { font-size: 16px; font-weight: 700; margin: 0; line-height: 1.4; }

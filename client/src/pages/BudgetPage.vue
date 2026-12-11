@@ -1,9 +1,11 @@
 <template>
   <q-page class="page">
     <div class="page-head">
-      <div class="t"><p>只有變動支出計入預算，固定支出另外列出</p><h1>{{ monthLabel(book.month) }}預算</h1></div>
-      <MonthNav />
-      <q-btn v-if="book.canManage" unelevated color="primary" no-caps icon="add" label="新增預算" @click="openNew" />
+      <div class="t"><p>只有變動支出計入預算，固定支出另外列出</p></div>
+      <div class="head-actions">
+        <MonthNav />
+        <q-btn v-if="book.canManage" unelevated color="primary" no-caps icon="add" label="新增預算" @click="openNew" />
+      </div>
     </div>
     <div class="grid grid-4 q-mb-md">
       <StatCard label="預算" :value="fmt(total)" :sub="`${budgets.length} 個分類`" />
@@ -48,7 +50,7 @@ import { computed, reactive } from 'vue'
 import { useBookStore } from 'stores/book'
 import { useMonthData } from 'components/useMonthData'
 import { useEntity } from 'components/useEntity'
-import { fmt, fmtS, monthLabel, daysLeft } from 'src/utils/format'
+import { fmt, fmtS, daysLeft } from 'src/utils/format'
 import MonthNav from 'components/MonthNav.vue'
 import StatCard from 'components/StatCard.vue'
 import ProgressBar from 'components/ProgressBar.vue'
@@ -74,3 +76,10 @@ function openEdit (b) { Object.assign(form, { isNew: false, categoryId: b.catego
 const save = () => e.run(api => api.put(book.url(`/budgets/${form.categoryId}`), { amount: form.amount }), '已儲存預算')
 const remove = () => e.confirmDelete('移除這個分類的預算？', api => api.delete(book.url(`/budgets/${form.categoryId}`)))
 </script>
+<style scoped>
+@media (min-width: 1024px) {
+  .page-head { align-items: center; }
+  .page-head .head-actions { order: -1; }
+  .page-head .t p { font-size: 15px; }
+}
+</style>

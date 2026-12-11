@@ -1,8 +1,8 @@
 <template>
   <q-page class="page">
     <div class="page-head">
-      <div class="t"><p>{{ monthLabel(shiftMonth(book.month, -5)) }} 到 {{ monthLabel(book.month) }}</p><h1>報表</h1></div>
-      <MonthNav />
+      <div class="t"><p>{{ monthLabel(shiftMonth(book.month, -5)) }} 到 {{ monthLabel(book.month) }}</p></div>
+      <div class="head-actions"><MonthNav /></div>
     </div>
     <div class="grid grid-4 q-mb-md">
       <StatCard label="本月支出" color="expense" :value="fmt(sum?.expense)" :sub="monthLabel(book.month)" />
@@ -81,4 +81,9 @@ const top = computed(() => sum.value?.byCategory[0])
 .chart .stack { width: 100%; max-width: 48px; display: flex; flex-direction: column; border-radius: 6px; overflow: hidden; min-height: 2px; }
 .chart small { color: var(--muted); font-size: 11px; }
 @media (max-width: 1023px) { .chart { height: 180px; gap: 6px; } }
+@media (min-width: 1024px) {
+  .page-head { align-items: center; }
+  .page-head .head-actions { order: -1; }
+  .page-head .t p { font-size: 15px; }
+}
 </style>

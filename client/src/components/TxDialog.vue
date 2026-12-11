@@ -35,7 +35,11 @@
           </div>
           <div>
             <div class="lbl">誰付的</div>
-            <q-btn-toggle v-model="f.memberId" spread no-caps unelevated toggle-color="primary" :options="memberOptions" />
+            <div class="row q-gutter-sm">
+              <q-chip v-for="m in book.liveMembers" :key="m.id" clickable :selected="f.memberId === m.id"
+                :color="f.memberId === m.id ? 'primary' : undefined" :text-color="f.memberId === m.id ? 'white' : undefined"
+                @click="f.memberId = m.id">{{ m.name }}</q-chip>
+            </div>
           </div>
         </template>
 
@@ -55,18 +59,26 @@
           </div>
           <div>
             <div class="lbl">誰的收入</div>
-            <q-btn-toggle v-model="f.memberId" spread no-caps unelevated toggle-color="primary" :options="memberOptions"
-              @update:model-value="applyRuleDefaults" />
+            <div class="row q-gutter-sm">
+              <q-chip v-for="m in book.liveMembers" :key="m.id" clickable :selected="f.memberId === m.id"
+                :color="f.memberId === m.id ? 'primary' : undefined" :text-color="f.memberId === m.id ? 'white' : undefined"
+                @click="f.memberId = m.id; applyRuleDefaults()">{{ m.name }}</q-chip>
+            </div>
           </div>
+          <q-select v-if="!isEdit && rulesForCategory.length" v-model="chosenRuleId" outlined dense emit-value map-options clearable
+            label="套用規則" hint="預設套用選到的人自己的規則，也可以改套用其他人的"
+            :options="rulesForCategory.map(r => ({ label: `${r.name}（${book.mem(r.member_id).name}）`, value: r.id }))"
+            @update:model-value="applyRuleById" />
           <div v-if="!isEdit" class="alloc">
             <div class="row items-center no-wrap">
               <div class="col">
                 <div class="text-weight-bold">入帳後要扣除的項目</div>
-                <div class="sub">{{ rule ? `已套用「${rule.name}」的預設，可自行增減` : '例如給誰的零用錢、瓦斯費、帳單，扣除後會變成一筆支出或轉帳紀錄，不用先設定規則' }}</div>
+                <div class="sub">{{ rule ? `已套用「${rule.name}」的預設，共 ${f.deductions.length} 項` : '例如給誰的零用錢、瓦斯費、帳單，扣除後會變成一筆支出或轉帳紀錄，不用先設定規則' }}</div>
               </div>
+              <q-btn v-if="rule && f.applyRule && !expanded" flat dense no-caps color="primary" label="編輯" @click="expanded = true" />
               <q-toggle v-model="f.applyRule" aria-label="啟用扣除" />
             </div>
-            <template v-if="f.applyRule">
+            <template v-if="f.applyRule && (!rule || expanded)">
               <div v-for="(it, i) in f.deductions" :key="i" class="alloc-row">
                 <div class="row items-center no-wrap">
                   <b class="col text-caption text-muted">{{ it.kind === 'expense' ? '固定支出' : '轉帳' }}</b>
@@ -109,28 +121,42 @@
           </div>
           <div>
             <div class="lbl">誰的薪資</div>
-            <q-btn-toggle v-model="f.memberId" spread no-caps unelevated toggle-color="primary" :options="memberOptions"
-              @update:model-value="applyRuleDefaults" />
-          </div>
-          <div class="alloc">
-            <div class="text-weight-bold">細項</div>
-            <div class="sub">{{ rule ? `已套用「${rule.name}」範本的細項，可自行增減` : '例如稅金、保費，本來就沒有實際入帳的項目；細項會變成支出紀錄，但不會從帳戶扣錢，最後扣完細項的淨額才是這筆薪資的收入。到「定期收支」頁的收入分配規則可以存成範本，下次自動帶出' }}</div>
-            <div v-for="(it, i) in f.deductions" :key="i" class="alloc-row">
-              <div class="row items-center no-wrap">
-                <b class="col text-caption text-muted">支出</b>
-                <q-btn flat dense round size="sm" icon="arrow_upward" :disable="i === 0" aria-label="往上移" @click="moveDeduction(i, -1)" />
-                <q-btn flat dense round size="sm" icon="arrow_downward" :disable="i === f.deductions.length - 1" aria-label="往下移" @click="moveDeduction(i, 1)" />
-                <q-btn flat dense round size="sm" icon="close" aria-label="移除這項" @click="f.deductions.splice(i, 1)" />
-              </div>
-              <div class="row q-col-gutter-sm">
-                <q-input class="col-12 col-sm-5" v-model="it.name" dense outlined placeholder="名稱，例如：所得稅" />
-                <q-input class="col-6 col-sm-3" v-model.number="it.amount" type="number" dense outlined placeholder="金額" />
-                <q-select class="col-6 col-sm-4" v-model="it.categoryId" dense outlined emit-value map-options :options="book.liveCats('expense').map(c => ({ label: c.name, value: c.id }))" />
-              </div>
-            </div>
             <div class="row q-gutter-sm">
-              <q-btn outline dense no-caps icon="add" label="新增細項" @click="addDeduction('expense', salaryExpenseCatId)" />
+              <q-chip v-for="m in book.liveMembers" :key="m.id" clickable :selected="f.memberId === m.id"
+                :color="f.memberId === m.id ? 'primary' : undefined" :text-color="f.memberId === m.id ? 'white' : undefined"
+                @click="f.memberId = m.id; applyRuleDefaults()">{{ m.name }}</q-chip>
             </div>
+          </div>
+          <q-select v-if="!isEdit && rulesForCategory.length" v-model="chosenRuleId" outlined dense emit-value map-options clearable
+            label="套用規則" hint="預設套用選到的人自己的規則，也可以改套用其他人的"
+            :options="rulesForCategory.map(r => ({ label: `${r.name}（${book.mem(r.member_id).name}）`, value: r.id }))"
+            @update:model-value="applyRuleById" />
+          <div class="alloc">
+            <div class="row items-center no-wrap">
+              <div class="col">
+                <div class="text-weight-bold">細項</div>
+                <div class="sub">{{ rule ? `已套用「${rule.name}」範本，共 ${f.deductions.length} 項` : '例如稅金、保費，本來就沒有實際入帳的項目；細項會變成支出紀錄，但不會從帳戶扣錢，最後扣完細項的淨額才是這筆薪資的收入。到「定期收支」頁的收入分配規則可以存成範本，下次自動帶出' }}</div>
+              </div>
+              <q-btn v-if="rule && !expanded" flat dense no-caps color="primary" label="編輯細項" @click="expanded = true" />
+            </div>
+            <template v-if="!rule || expanded">
+              <div v-for="(it, i) in f.deductions" :key="i" class="alloc-row">
+                <div class="row items-center no-wrap">
+                  <b class="col text-caption text-muted">支出</b>
+                  <q-btn flat dense round size="sm" icon="arrow_upward" :disable="i === 0" aria-label="往上移" @click="moveDeduction(i, -1)" />
+                  <q-btn flat dense round size="sm" icon="arrow_downward" :disable="i === f.deductions.length - 1" aria-label="往下移" @click="moveDeduction(i, 1)" />
+                  <q-btn flat dense round size="sm" icon="close" aria-label="移除這項" @click="f.deductions.splice(i, 1)" />
+                </div>
+                <div class="row q-col-gutter-sm">
+                  <q-input class="col-12 col-sm-5" v-model="it.name" dense outlined placeholder="名稱，例如：所得稅" />
+                  <q-input class="col-6 col-sm-3" v-model.number="it.amount" type="number" dense outlined placeholder="金額" />
+                  <q-select class="col-6 col-sm-4" v-model="it.categoryId" dense outlined emit-value map-options :options="book.liveCats('expense').map(c => ({ label: c.name, value: c.id }))" />
+                </div>
+              </div>
+              <div class="row q-gutter-sm">
+                <q-btn outline dense no-caps icon="add" label="新增細項" @click="addDeduction('expense', salaryExpenseCatId)" />
+              </div>
+            </template>
             <div v-if="f.deductions.length" class="text-caption text-weight-bold" :class="salaryNet < 0 ? 'text-negative' : 'text-positive'">{{ salaryAllocText }}</div>
           </div>
         </template>
@@ -183,11 +209,13 @@ const isEdit = computed(() => !!editing.value)
 const title = computed(() => isEdit.value ? `編輯${TX_TYPES[f.type]}` : recurring.value ? `記入：${recurring.value.name}` : '新增交易')
 
 const accountOptions = computed(() => book.liveAccounts.map(a => ({ label: a.currency === book.base ? a.name : `${a.name}（${a.currency}）`, value: a.id })))
-const memberOptions = computed(() => book.liveMembers.map(m => ({ label: m.name, value: m.id })))
 const cur = computed(() => book.acc(f.accountId).currency)
 const crossCurrency = computed(() => f.type === 'transfer' && f.toAccountId && book.acc(f.accountId).currency !== book.acc(f.toAccountId).currency)
 
-const rule = computed(() => (f.type === 'income' || f.type === 'salary') && !isEdit.value ? book.ruleFor(f.memberId, f.categoryId) : null)
+const chosenRuleId = ref(null)
+const expanded = ref(false) // 套用規則後細項預設收合，避免一堆欄位把上面的選單擐到看不到
+const rulesForCategory = computed(() => book.rules.filter(r => r.category_id === f.categoryId))
+const rule = computed(() => (f.type === 'income' || f.type === 'salary') && !isEdit.value ? book.rules.find(r => r.id === chosenRuleId.value) || null : null)
 const expenseSum = computed(() => (f.deductions || []).filter(i => i.kind === 'expense').reduce((s, i) => s + (+i.amount || 0), 0))
 const transferFixedSum = computed(() => (f.deductions || []).filter(i => i.kind === 'transfer' && !i.isRest).reduce((s, i) => s + (+i.amount || 0), 0))
 const hasRest = computed(() => (f.deductions || []).some(i => i.kind === 'transfer' && i.isRest))
@@ -219,9 +247,12 @@ function defaultAccount () {
   return book.liveAccounts.find(a => a.id === last)?.id || book.liveAccounts[0]?.id || null
 }
 
-function applyRuleDefaults () {
+/** 手動套用指定的規則（規則下拉選單用），不一定是「誰的薪資／收入」選到的那個人 */
+function applyRuleById (ruleId) {
   if (isEdit.value) return
-  const r = book.ruleFor(f.memberId, f.categoryId)
+  chosenRuleId.value = ruleId
+  const r = book.rules.find(x => x.id === ruleId)
+  expanded.value = !r
   if (!r) { f.deductions = []; return }
   f.accountId = r.account_id
   if (f.type === 'salary') {
@@ -233,6 +264,13 @@ function applyRuleDefaults () {
       ? { kind: 'expense', name: i.name, amount: i.amount, categoryId: i.category_id }
       : { kind: 'transfer', toAccountId: i.to_account_id, amount: i.amount, isRest: i.is_rest })
   }
+}
+
+/** 切換「誰的薪資／收入」或分類時，預設套用選到那個人自己的規則；使用者仍可用「套用規則」選單改套用別人的 */
+function applyRuleDefaults () {
+  if (isEdit.value) return
+  const r = book.ruleFor(f.memberId, f.categoryId)
+  applyRuleById(r?.id || null)
 }
 
 const salaryExpenseCatId = computed(() => book.liveCats('expense').find(c => c.name === '薪資支出')?.id || null)

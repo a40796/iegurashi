@@ -1,9 +1,11 @@
 <template>
   <q-page class="page">
     <div class="page-head">
-      <div class="t"><p>{{ book.month === thisMonth() ? `今天 ${md(today())}，本月還有 ${left} 天` : '切換月份查看' }}</p><h1>{{ monthLabel(book.month) }}總覽</h1></div>
-      <MonthNav />
-      <q-btn v-if="book.canEdit && $q.screen.gt.sm" unelevated color="primary" no-caps icon="add" label="新增交易" @click="book.openTx()" />
+      <div class="t"><p>{{ book.month === thisMonth() ? `今天 ${md(today())}，本月還有 ${left} 天` : '切換月份查看' }}</p></div>
+      <div class="head-actions">
+        <MonthNav />
+        <q-btn v-if="book.canEdit && $q.screen.gt.sm" unelevated color="primary" no-caps icon="add" label="新增交易" @click="book.openTx()" />
+      </div>
     </div>
 
     <div class="grid grid-5 q-mb-md">
@@ -24,7 +26,7 @@
     </div>
 
     <div class="grid grid-overview">
-      <div class="card">
+      <div class="card budget-card">
         <div class="card-head"><h2>預算</h2><q-btn flat dense no-caps color="primary" label="管理預算" :to="{ name: 'budget' }" /></div>
         <template v-if="budgetTotal">
           <div class="row items-baseline q-gutter-x-sm"><b class="num" style="font-size: 22px">剩 {{ fmtS(budgetTotal - budgetUsed) }}</b>
@@ -42,7 +44,7 @@
         <div v-else class="empty">還沒設定預算<div class="q-mt-sm"><q-btn outline no-caps color="primary" label="新增預算" :to="{ name: 'budget' }" /></div></div>
       </div>
 
-      <div class="card" style="padding: 12px">
+      <div class="card recent-card" style="padding: 12px">
         <div class="card-head q-px-sm q-pt-sm"><h2>最近交易</h2><q-btn flat dense no-caps color="primary" label="全部明細" :to="{ name: 'transactions' }" /></div>
         <TxRow v-for="t in txs.slice(0, 7)" :key="t.id" :tx="t" @open="openEdit" />
         <div v-if="!txs.length" class="empty">這個月還沒有交易</div>
@@ -68,7 +70,7 @@
 import { computed } from 'vue'
 import { useBookStore } from 'stores/book'
 import { useMonthData } from 'components/useMonthData'
-import { cvar, fmt, fmtS, md, monthLabel, thisMonth, today, daysLeft, addDays } from 'src/utils/format'
+import { cvar, fmt, fmtS, md, thisMonth, today, daysLeft, addDays } from 'src/utils/format'
 import MonthNav from 'components/MonthNav.vue'
 import StatCard from 'components/StatCard.vue'
 import ProgressBar from 'components/ProgressBar.vue'
@@ -102,5 +104,15 @@ function openEdit (t) {
 .qt:disabled { opacity: .45; cursor: not-allowed; }
 .qt i { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--c); color: #fff; font-style: normal; }
 .date-box { display: grid; place-items: center; width: 48px; height: 34px; border-radius: 8px; background: var(--bg); color: var(--muted); font-weight: 700; font-size: 12px; flex: none; }
-@media (max-width: 1023px) { .quick { grid-column: 1 / -1; } }
+@media (min-width: 1024px) {
+  .page-head { align-items: center; }
+  .page-head .head-actions { order: -1; }
+  .page-head .t p { font-size: 15px; }
+}
+@media (max-width: 1023px) {
+  .quick { grid-column: 1 / -1; order: -1; }
+  .recent-card { order: 1; }
+  .budget-card { order: 2; }
+  .col-stack { order: 3; }
+}
 </style>
